@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>মেসের মিল হিসাব</title>
+<style>
+:root{--bg:#f7f6f2;--card:#fff;--tx:#1d2420;--mu:#6b746e;--ac:#1f7a5a;--ln:#e2e0d8;--bad:#b3392f}
+@media(prefers-color-scheme:dark){:root{--bg:#141816;--card:#1d2320;--tx:#e8ece9;--mu:#98a29b;--ac:#4cc79a;--ln:#2d3531;--bad:#ff8a7d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:"Hind Siliguri","Noto Sans Bengali",system-ui,sans-serif;line-height:1.5}
+.w{max-width:640px;margin:0 auto;padding:14px}
+h1{font-size:20px;margin:4px 0 10px}
+.top{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin:10px 0}
+.tabs button{flex:0 0 auto;padding:8px 14px;border:1px solid var(--ln);background:var(--card);color:var(--tx);border-radius:20px;font:inherit}
+.tabs button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.c{background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:12px;margin-bottom:12px}
+input,select{font:inherit;padding:8px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--tx);max-width:100%}
+button.p{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:9px 14px;font:inherit}
+button.s{background:none;border:1px solid var(--ln);color:var(--tx);border-radius:8px;padding:8px 12px;font:inherit}
+button.x{background:none;border:0;color:var(--bad);font:inherit}
+.r{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--ln)}
+.r:last-child{border:0}
+.f{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.f>*{flex:1 1 90px}
+.big{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.big b{display:block;font-size:18px;color:var(--ac)}.big span{font-size:12px;color:var(--mu)}
+.sc{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-space:nowrap}th:first-child,td:first-child{text-align:left}
+.pos{color:var(--ac)}.neg{color:var(--bad)}.mu{color:var(--mu);font-size:13px}
+</style>
+</head>
+<body>
+<div class="w">
+  <div class="top"><h1>🍚 মেসের মিল হিসাব</h1><input type="month" id="mon"></div>
+  <div class="top"><span class="mu" id="role"></span><button class="s" id="authbtn">লগইন</button></div>
+  <div class="tabs" id="tabs"></div>
+  <div id="view"><div class="c mu">লোড হচ্ছে…</div></div>
+</div>
+
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendEmailVerification,signOut,sendPasswordResetEmail} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getFirestore,doc,onSnapshot,setDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const OWNER = "israfilhossen213837@gmail.com";
+const firebaseConfig = {
+  apiKey: "AIzaSyBv7dOYUdHfj8dNVMB4xvXIGdSNqEdVD8Y",
+  authDomain: "hisab-bc90c.firebaseapp.com",
+  projectId: "hisab-bc90c",
+  storageBucket: "hisab-bc90c.firebasestorage.app",
+  messagingSenderId: "645312782716",
+  appId: "1:645312782716:web:09214ac0439e80304d44f9"
+};
+
+const app = initializeApp(firebaseConfig), auth = getAuth(app), fs = getFirestore(app);
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num = v => Math.round(v * 100) / 100;
+const today = () => new Date().toISOString().slice(0, 10);
+const TABS = [['sum','সারাংশ'],['meal','মিল'],['bazar','বাজার'],['dep','জমা'],['mem','সদস্য']];
+let tab = 'sum', S = {members:[],meals:{},bazar:[],deposits:[]}, ref, unsubM, unsubG, loaded = false, day = today();
+let user = null, mgrs = [], canWrite = false, isOwner = false;
+
+$('#mon').value = today().slice(0, 7);
+$('#mon').onchange = subMonth;
+$('#tabs').onclick = e => { const t = e.target.dataset.t; if (t) { tab = t; render(); } };
+$('#authbtn').onclick = async () => { if (user) { await signOut(auth); } else { tab = 'login'; render(); } };
+
+function updRole() {
+  const e = (user?.email || '').toLowerCase(), ok = !!user && user.emailVerified;
+  isOwner = ok && e === OWNER.toLowerCase();
+  canWrite = isOwner || (ok && mgrs.includes(e));
+  $('#role').textContent = !user ? 'শুধু দেখার মোড'
+    : !user.emailVerified ? 'ইমেইল যাচাই বাকি'
+    : isOwner ? 'ওনার' : canWrite ? 'ম্যানেজার' : 'শুধু দেখার অনুমতি';
+  $('#authbtn').textContent = user ? 'লগআউট' : 'লগইন';
+  const t = TABS.concat(isOwner ? [['mgr','ম্যানেজার']] : []);
+  $('#tabs').innerHTML = t.map(x => `<button data-t="${x[0]}">${x[1]}</button>`).join('');
+}
+function watchMgr() {
+  if (unsubG) unsubG(); mgrs = [];
+  if (user && user.emailVerified)
+    unsubG = onSnapshot(doc(fs, 'config', 'managers'),
+      s => { mgrs = s.exists() ? (s.data().emails || []) : []; updRole(); render(); },
+      () => { mgrs = []; updRole(); render(); });
+}
+onAuthStateChanged(auth, u => { user = u; if (tab === 'login' && u) tab = 'sum'; watchMgr(); updRole(); render(); });
+
+function subMonth() {
+  if (unsubM) unsubM(); loaded = false;
+  ref = doc(fs, 'months', $('#mon').value);
+  unsubM = onSnapshot(ref, s => {
+    const d = s.exists() ? s.data() : {};
+    S = {members: d.members || [], meals: d.meals || {}, bazar: d.bazar || [], deposits: d.deposits || []};
+    loaded = true; render();
+  }, () => { $('#view').innerHTML = '<div class="c mu">ডেটা পড়া যায়নি (Firebase সেটআপ চেক করুন)।</div>'; });
+}
+async function save() {
+  try { await setDoc(ref, JSON.parse(JSON.stringify(S))); }
+  catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
+}
+const nm = id => (S.members.find(m => m.id === id) || {name:'?'}).name;
+const opts = () => S.members.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+
+function calc() {
+  const tb = S.bazar.reduce((a, b) => a + b.amt, 0), mc = {};
+  S.members.forEach(m => mc[m.id] = 0);
+  Object.values(S.meals).forEach(d => Object.entries(d).forEach(([k, v]) => { if (k in mc) mc[k] += v; }));
+  const tm = Object.values(mc).reduce((a, b) => a + b, 0), rate = tm ? tb / tm : 0;
+  const rows = S.members.map(m => {
+    const dep = S.deposits.filter(x => x.id === m.id).reduce((a, b) => a + b.amt, 0), cost = mc[m.id] * rate;
+    return {name: m.name, meal: mc[m.id], cost, dep, bal: dep - cost};
+  });
+  return {tb, tm, rate, rows};
+}
+
+function render() {
+  const v = $('#view');
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
+  if (tab === 'login') return loginView(v);
+  if (!loaded) { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
+  const dis = canWrite ? '' : 'disabled';
+
+  if (tab === 'sum') {
+    const k = calc();
+    v.innerHTML = `<div class="c big"><div><b>${num(k.tm)}</b><span>মোট মিল</span></div><div><b>৳${num(k.tb)}</b><span>মোট বাজার</span></div><div><b>৳${num(k.rate)}</b><span>মিল রেট</span></div></div>
+    <div class="c sc"><table><tr><th>নাম</th><th>মিল</th><th>খরচ</th><th>জমা</th><th>পাওনা/দেনা</th></tr>
+    ${k.rows.map(r => `<tr><td>${esc(r.name)}</td><td>${num(r.meal)}</td><td>${num(r.cost)}</td><td>${num(r.dep)}</td><td class="${r.bal >= 0 ? 'pos' : 'neg'}">${r.bal >= 0 ? '+' : '−'}${Math.abs(num(r.bal))}</td></tr>`).join('') || '<tr><td colspan="5" class="mu">আগে "সদস্য" ট্যাবে নাম যোগ করুন</td></tr>'}</table>
+    <div class="mu" style="margin-top:8px">+ মানে মেস থেকে ফেরত পাবে, − মানে আরও দিতে হবে।</div></div>`;
+
+  } else if (tab === 'meal') {
+    const dm = S.meals[day] || {};
+    v.innerHTML = `<div class="c"><div class="f"><input type="date" id="dd" value="${day}"></div>
+    ${S.members.map(m => `<div class="r"><span>${esc(m.name)}</span><input type="number" min="0" step="0.5" style="width:90px" data-m="${esc(m.id)}" value="${dm[m.id] ?? ''}" placeholder="0" ${dis}></div>`).join('') || '<div class="mu">আগে সদস্য যোগ করুন</div>'}
+    <div class="mu" style="margin-top:8px">মিল সংখ্যা লিখুন (যেমন ১, ১.৫, ২)। গেস্ট মিল নিজের মিলের সাথে যোগ করুন।</div></div>`;
+    $('#dd').onchange = e => { day = e.target.value || today(); render(); };
+    v.querySelectorAll('[data-m]').forEach(i => i.onchange = () => {
+      const d = S.meals[day] = S.meals[day] || {}, x = parseFloat(i.value);
+      if (isNaN(x) || x <= 0) delete d[i.dataset.m]; else d[i.dataset.m] = x;
+      save();
+    });
+
+  } else if (tab === 'bazar' || tab === 'dep') {
+    const key = tab === 'bazar' ? 'bazar' : 'deposits', lab = tab === 'bazar' ? 'বাজার খরচ' : 'জমা';
+    const list = S[key].map((x, i) => ({...x, i})).reverse();
+    v.innerHTML = `<div class="c">${canWrite ? `<div class="f"><input type="date" id="ad" value="${today()}"><select id="aw">${opts()}</select><input type="number" id="aa" placeholder="টাকা" inputmode="decimal">${tab === 'bazar' ? '<input id="an" placeholder="কী কিনলেন">' : ''}</div><button class="p" id="ab">যোগ করুন</button>` : '<span class="mu">যোগ করতে ম্যানেজার হিসেবে লগইন করুন</span>'}</div>
+    <div class="c">${list.map(x => `<div class="r"><span>${esc(x.d)} · ${esc(nm(x.id))}${x.note ? ' · ' + esc(x.note) : ''}</span><span><b>৳${num(x.amt)}</b> ${canWrite ? `<button class="x" data-del="${x.i}">✕</button>` : ''}</span></div>`).join('') || `<div class="mu">এখনো কোনো ${lab} নেই</div>`}</div>`;
+    if (canWrite) {
+      $('#ab').onclick = () => {
+        const amt = parseFloat($('#aa').value), id = $('#aw').value;
+        if (!(amt > 0) || !id) return alert('সদস্য ও টাকার পরিমাণ দিন');
+        const o = {d: $('#ad').value, id, amt}; if (tab === 'bazar') o.note = ($('#an').value || '').trim();
+        S[key].push(o); save();
+      };
+      v.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (confirm('মুছে ফেলবেন?')) { S[key].splice(+b.dataset.del, 1); save(); } });
+    }
+
+  } else if (tab === 'mem') {
+    v.innerHTML = `<div class="c">${canWrite ? '<div class="f"><input id="mn" placeholder="সদস্যের নাম"></div><button class="p" id="mb">সদস্য যোগ</button>' : '<span class="mu">সদস্য বদলাতে ম্যানেজার হিসেবে লগইন করুন</span>'}</div>
+    <div class="c">${S.members.map(m => `<div class="r"><span>${esc(m.name)}</span>${canWrite ? `<button class="x" data-rm="${esc(m.id)}">মুছুন</button>` : ''}</div>`).join('') || '<div class="mu">কোনো সদস্য নেই</div>'}</div>`;
+    if (canWrite) {
+      $('#mb').onclick = () => { const n = $('#mn').value.trim(); if (!n) return; S.members.push({id: 'm' + Date.now().toString(36), name: n}); save(); };
+      v.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => {
+        if (!confirm('এই সদস্য মুছবেন? তার মিল ও জমার হিসাবও বাদ যাবে (বাজার এন্ট্রি থাকবে না)।')) return;
+        const id = b.dataset.rm;
+        S.members = S.members.filter(m => m.id !== id); S.deposits = S.deposits.filter(x => x.id !== id);
+        S.bazar = S.bazar.filter(x => x.id !== id); Object.values(S.meals).forEach(d => delete d[id]); save();
+      });
+    }
+
+  } else if (tab === 'mgr' && isOwner) {
+    v.innerHTML = `<div class="c"><div class="f"><input id="me" type="email" placeholder="নতুন ম্যানেজারের ইমেইল"></div><button class="p" id="mad">ম্যানেজার যোগ</button>
+    <div class="mu" style="margin-top:8px">ম্যানেজারকে এই পেজে একই ইমেইল দিয়ে "নতুন অ্যাকাউন্ট" খুলে ইমেইল যাচাই করতে হবে।</div></div>
+    <div class="c">${mgrs.map(e => `<div class="r"><span>${esc(e)}</span><button class="x" data-rme="${esc(e)}">সরান</button></div>`).join('') || '<div class="mu">কোনো ম্যানেজার নেই</div>'}</div>`;
+    const put = list => setDoc(doc(fs, 'config', 'managers'), {emails: list}).catch(() => alert('সেভ হয়নি'));
+    $('#mad').onclick = () => { const e = $('#me').value.trim().toLowerCase(); if (e && !mgrs.includes(e)) put([...mgrs, e]); };
+    v.querySelectorAll('[data-rme]').forEach(b => b.onclick = () => put(mgrs.filter(e => e !== b.dataset.rme)));
+  }
+}
+
+function loginView(v) {
+  if (user && !user.emailVerified) {
+    v.innerHTML = `<div class="c">আপনার ইমেইলে (${esc(user.email)}) যাচাই লিংক পাঠানো হয়েছে। লিংকে ক্লিক করে নিচের বোতাম চাপুন।<br><br><button class="p" id="chk">যাচাই করেছি</button></div>`;
+    $('#chk').onclick = async () => { await user.reload(); await user.getIdToken(true); user = auth.currentUser; tab = 'sum'; watchMgr(); updRole(); render(); };
+    return;
+  }
+  v.innerHTML = `<div class="c"><div class="f"><input id="le" type="email" placeholder="ইমেইল"><input id="lp" type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)"></div>
+  <button class="p" id="li">লগইন</button> <button class="s" id="su">নতুন অ্যাকাউন্ট</button> <button class="x" id="fp">পাসওয়ার্ড ভুলে গেছেন?</button></div>`;
+  const cred = () => [$('#le').value.trim(), $('#lp').value];
+  $('#li').onclick = () => signInWithEmailAndPassword(auth, ...cred()).catch(e => alert('লগইন হয়নি: ' + e.code));
+  $('#su').onclick = async () => {
+    try { const c = await createUserWithEmailAndPassword(auth, ...cred()); await sendEmailVerification(c.user); }
+    catch (e) { alert('অ্যাকাউন্ট হয়নি: ' + e.code); }
+  };
+  $('#fp').onclick = () => { const e = $('#le').value.trim(); if (e) sendPasswordResetEmail(auth, e).then(() => alert('রিসেট ইমেইল পাঠানো হয়েছে')); else alert('আগে ইমেইল লিখুন'); };
+}
+
+updRole(); subMonth();
+</script>
+</body>
+</html>
