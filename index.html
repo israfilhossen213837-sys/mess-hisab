@@ -57,9 +57,9 @@ const app = initializeApp(firebaseConfig), auth = getAuth(app), fs = getFirestor
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = v => Math.round(v * 100) / 100;
-const today = () => new Date().toISOString().slice(0, 10);
-const TABS = [['sum','সারাংশ'],['meal','মিল'],['bazar','বাজার'],['dep','জমা'],['mem','সদস্য']];
-let tab = 'sum', S = {members:[],meals:{},bazar:[],deposits:[]}, ref, unsubM, unsubG, loaded = false, day = today();
+const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const TABS = [['sum','সারাংশ'],['meal','মিল'],['bazar','বাজার'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য']];
+let tab = 'sum', S = {members:[],meals:{},bazar:[],deposits:[],eggs:{}}, ref, unsubM, unsubG, loaded = false, day = today();
 let user = null, mgrs = [], canWrite = false, isOwner = false;
 
 $('#mon').value = today().slice(0, 7);
@@ -92,7 +92,7 @@ function subMonth() {
   ref = doc(fs, 'months', $('#mon').value);
   unsubM = onSnapshot(ref, s => {
     const d = s.exists() ? s.data() : {};
-    S = {members: d.members || [], meals: d.meals || {}, bazar: d.bazar || [], deposits: d.deposits || []};
+    S = {members: d.members || [], meals: d.meals || {}, bazar: d.bazar || [], deposits: d.deposits || [], eggs: d.eggs || {}};
     loaded = true; render();
   }, () => { $('#view').innerHTML = '<div class="c mu">ডেটা পড়া যায়নি (Firebase সেটআপ চেক করুন)।</div>'; });
 }
@@ -123,11 +123,12 @@ function render() {
   const dis = canWrite ? '' : 'disabled';
 
   if (tab === 'sum') {
-    const k = calc();
+    const k = calc(), eggTotal = Object.values(S.eggs).reduce((a, b) => a + b, 0);
     v.innerHTML = `<div class="c big"><div><b>${num(k.tm)}</b><span>মোট মিল</span></div><div><b>৳${num(k.tb)}</b><span>মোট বাজার</span></div><div><b>৳${num(k.rate)}</b><span>মিল রেট</span></div></div>
     <div class="c sc"><table><tr><th>নাম</th><th>মিল</th><th>খরচ</th><th>জমা</th><th>পাওনা/দেনা</th></tr>
     ${k.rows.map(r => `<tr><td>${esc(r.name)}</td><td>${num(r.meal)}</td><td>${num(r.cost)}</td><td>${num(r.dep)}</td><td class="${r.bal >= 0 ? 'pos' : 'neg'}">${r.bal >= 0 ? '+' : '−'}${Math.abs(num(r.bal))}</td></tr>`).join('') || '<tr><td colspan="5" class="mu">আগে "সদস্য" ট্যাবে নাম যোগ করুন</td></tr>'}</table>
-    <div class="mu" style="margin-top:8px">+ মানে মেস থেকে ফেরত পাবে, − মানে আরও দিতে হবে।</div></div>`;
+    <div class="mu" style="margin-top:8px">+ মানে মেস থেকে ফেরত পাবে, − মানে আরও দিতে হবে।</div></div>
+    <div class="c">🥚 এই মাসে মোট ডিম: <b>${num(eggTotal)} টি</b></div>`;
 
   } else if (tab === 'meal') {
     const dm = S.meals[day] || {};
@@ -154,6 +155,22 @@ function render() {
         S[key].push(o); save();
       };
       v.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (confirm('মুছে ফেলবেন?')) { S[key].splice(+b.dataset.del, 1); save(); } });
+    }
+
+  } else if (tab === 'egg') {
+    const list = Object.entries(S.eggs).sort((a, b) => b[0].localeCompare(a[0]));
+    const tot = list.reduce((a, e) => a + e[1], 0);
+    v.innerHTML = `<div class="c big" style="grid-template-columns:1fr 1fr"><div><b>${num(tot)}</b><span>🥚 মোট ডিম</span></div><div><b>${list.length}</b><span>কত দিন ডিম হয়েছে</span></div></div>
+    <div class="c">${canWrite ? `<div class="f"><input type="date" id="ed" value="${today()}"><input type="number" id="en" min="0" step="1" placeholder="কয়টা ডিম" inputmode="numeric"></div><button class="p" id="eb">সেভ করুন</button><div class="mu" style="margin-top:8px">একই তারিখে আবার দিলে আগেরটা বদলে যাবে।</div>` : '<span class="mu">ডিম লিখতে ম্যানেজার হিসেবে লগইন করুন</span>'}</div>
+    <div class="c">${list.map(e => `<div class="r"><span>${esc(e[0])}</span><span><b>${num(e[1])} টি</b> ${canWrite ? `<button class="x" data-ed="${esc(e[0])}">✕</button>` : ''}</span></div>`).join('') || '<div class="mu">এখনো কোনো ডিমের হিসাব নেই</div>'}</div>`;
+    if (canWrite) {
+      $('#eb').onclick = () => {
+        const d = $('#ed').value, n = parseFloat($('#en').value);
+        if (!d || !(n > 0)) return alert('তারিখ ও ডিমের সংখ্যা দিন');
+        if (!d.startsWith($('#mon').value)) return alert('এই তারিখ নির্বাচিত মাসের নয়। উপরে মাস বদলে নিন।');
+        S.eggs[d] = n; save();
+      };
+      v.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { if (confirm('মুছে ফেলবেন?')) { delete S.eggs[b.dataset.ed]; save(); } });
     }
 
   } else if (tab === 'mem') {
