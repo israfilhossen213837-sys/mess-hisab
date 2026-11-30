@@ -27,6 +27,8 @@ button.x{background:none;border:0;color:var(--bad);font:inherit}
 .big b{display:block;font-size:18px;color:var(--ac)}.big span{font-size:12px;color:var(--mu)}
 .sc{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-space:nowrap}th:first-child,td:first-child{text-align:left}
+.et th,.et td{text-align:center;padding:5px 3px}
+.et input{width:100%;min-width:48px;padding:6px 2px;text-align:center}
 .pos{color:var(--ac)}.neg{color:var(--bad)}.mu{color:var(--mu);font-size:13px}
 </style>
 </head>
@@ -93,7 +95,9 @@ function subMonth() {
   unsubM = onSnapshot(ref, s => {
     const d = s.exists() ? s.data() : {};
     S = {members: d.members || [], meals: d.meals || {}, bazar: d.bazar || [], deposits: d.deposits || [], eggs: d.eggs || {}};
-    loaded = true; render();
+    loaded = true;
+    const a = document.activeElement;
+    if (tab === 'egg' && a && a.classList && a.classList.contains('eg')) recalcEgg(); else render();
   }, () => { $('#view').innerHTML = '<div class="c mu">ডেটা পড়া যায়নি (Firebase সেটআপ চেক করুন)।</div>'; });
 }
 async function save() {
@@ -115,6 +119,23 @@ function calc() {
   return {tb, tm, rate, rows};
 }
 
+function eggRows() {
+  const [yy, mm] = $('#mon').value.split('-').map(Number), nd = new Date(yy, mm, 0).getDate();
+  let bal = 0, tb = 0, tl = 0, tn = 0; const rows = [];
+  for (let i = 1; i <= nd; i++) {
+    const p = n => String(n).padStart(2, '0'), ds = `${yy}-${p(mm)}-${p(i)}`, e0 = S.eggs[ds], e = (e0 && typeof e0 === 'object') ? e0 : {};
+    bal += (e.b || 0) - (e.l || 0) - (e.n || 0); tb += e.b || 0; tl += e.l || 0; tn += e.n || 0;
+    rows.push({ds, label: `${p(i)}/${p(mm)}`, e, bal});
+  }
+  return {rows, tb, tl, tn, bal};
+}
+function recalcEgg() {
+  const r = eggRows();
+  r.rows.forEach(x => { const c = document.querySelector(`[data-bal="${x.ds}"]`); if (c) { c.textContent = x.bal; c.className = x.bal < 0 ? 'neg' : ''; } });
+  const set = (id, val) => { const c = $(id); if (c) c.textContent = val; };
+  set('#etb', r.tb); set('#etl', r.tl); set('#etn', r.tn); set('#etr', r.bal);
+}
+
 function render() {
   const v = $('#view');
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
@@ -123,12 +144,12 @@ function render() {
   const dis = canWrite ? '' : 'disabled';
 
   if (tab === 'sum') {
-    const k = calc(), eggTotal = Object.values(S.eggs).reduce((a, b) => a + b, 0);
+    const k = calc(), g = eggRows();
     v.innerHTML = `<div class="c big"><div><b>${num(k.tm)}</b><span>মোট মিল</span></div><div><b>৳${num(k.tb)}</b><span>মোট বাজার</span></div><div><b>৳${num(k.rate)}</b><span>মিল রেট</span></div></div>
     <div class="c sc"><table><tr><th>নাম</th><th>মিল</th><th>খরচ</th><th>জমা</th><th>পাওনা/দেনা</th></tr>
     ${k.rows.map(r => `<tr><td>${esc(r.name)}</td><td>${num(r.meal)}</td><td>${num(r.cost)}</td><td>${num(r.dep)}</td><td class="${r.bal >= 0 ? 'pos' : 'neg'}">${r.bal >= 0 ? '+' : '−'}${Math.abs(num(r.bal))}</td></tr>`).join('') || '<tr><td colspan="5" class="mu">আগে "সদস্য" ট্যাবে নাম যোগ করুন</td></tr>'}</table>
     <div class="mu" style="margin-top:8px">+ মানে মেস থেকে ফেরত পাবে, − মানে আরও দিতে হবে।</div></div>
-    <div class="c">🥚 এই মাসে মোট ডিম: <b>${num(eggTotal)} টি</b></div>`;
+    <div class="c">🥚 ডিম: ক্রয় <b>${g.tb}</b> টি, খাওয়া <b>${g.tl + g.tn}</b> টি, অবশিষ্ট <b>${g.bal}</b> টি</div>`;
 
   } else if (tab === 'meal') {
     const dm = S.meals[day] || {};
@@ -158,20 +179,20 @@ function render() {
     }
 
   } else if (tab === 'egg') {
-    const list = Object.entries(S.eggs).sort((a, b) => b[0].localeCompare(a[0]));
-    const tot = list.reduce((a, e) => a + e[1], 0);
-    v.innerHTML = `<div class="c big" style="grid-template-columns:1fr 1fr"><div><b>${num(tot)}</b><span>🥚 মোট ডিম</span></div><div><b>${list.length}</b><span>কত দিন ডিম হয়েছে</span></div></div>
-    <div class="c">${canWrite ? `<div class="f"><input type="date" id="ed" value="${today()}"><input type="number" id="en" min="0" step="1" placeholder="কয়টা ডিম" inputmode="numeric"></div><button class="p" id="eb">সেভ করুন</button><div class="mu" style="margin-top:8px">একই তারিখে আবার দিলে আগেরটা বদলে যাবে।</div>` : '<span class="mu">ডিম লিখতে ম্যানেজার হিসেবে লগইন করুন</span>'}</div>
-    <div class="c">${list.map(e => `<div class="r"><span>${esc(e[0])}</span><span><b>${num(e[1])} টি</b> ${canWrite ? `<button class="x" data-ed="${esc(e[0])}">✕</button>` : ''}</span></div>`).join('') || '<div class="mu">এখনো কোনো ডিমের হিসাব নেই</div>'}</div>`;
-    if (canWrite) {
-      $('#eb').onclick = () => {
-        const d = $('#ed').value, n = parseFloat($('#en').value);
-        if (!d || !(n > 0)) return alert('তারিখ ও ডিমের সংখ্যা দিন');
-        if (!d.startsWith($('#mon').value)) return alert('এই তারিখ নির্বাচিত মাসের নয়। উপরে মাস বদলে নিন।');
-        S.eggs[d] = n; save();
-      };
-      v.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { if (confirm('মুছে ফেলবেন?')) { delete S.eggs[b.dataset.ed]; save(); } });
-    }
+    const r = eggRows();
+    const inp = (ds, k, e) => `<input type="number" min="0" step="1" inputmode="numeric" class="eg" data-d="${ds}" data-k="${k}" value="${e[k] ?? ''}" ${dis}>`;
+    v.innerHTML = `<div class="c sc"><table class="et"><tr><th>তারিখ</th><th>ক্রয়কৃত ডিম</th><th>দুপুর</th><th>রাত</th><th>অবশিষ্ট</th></tr>
+    ${r.rows.map(x => `<tr><td>${x.label}</td><td>${inp(x.ds, 'b', x.e)}</td><td>${inp(x.ds, 'l', x.e)}</td><td>${inp(x.ds, 'n', x.e)}</td><td data-bal="${x.ds}" class="${x.bal < 0 ? 'neg' : ''}">${x.bal}</td></tr>`).join('')}
+    <tr><td><b>মোট</b></td><td><b id="etb">${r.tb}</b></td><td><b id="etl">${r.tl}</b></td><td><b id="etn">${r.tn}</b></td><td><b id="etr">${r.bal}</b></td></tr></table>
+    <div class="mu" style="margin-top:8px">অবশিষ্ট = আগের অবশিষ্ট + ক্রয় − দুপুর − রাত।${canWrite ? '' : ' লিখতে ম্যানেজার হিসেবে লগইন করুন।'}</div></div>`;
+    v.querySelectorAll('.eg').forEach(i => i.onchange = () => {
+      const d = i.dataset.d, k = i.dataset.k, x = parseInt(i.value, 10);
+      if (!S.eggs[d] || typeof S.eggs[d] !== 'object') S.eggs[d] = {};
+      const e = S.eggs[d];
+      if (isNaN(x) || x <= 0) delete e[k]; else e[k] = x;
+      if (!Object.keys(e).length) delete S.eggs[d];
+      recalcEgg(); save();
+    });
 
   } else if (tab === 'mem') {
     v.innerHTML = `<div class="c">${canWrite ? '<div class="f"><input id="mn" placeholder="সদস্যের নাম"></div><button class="p" id="mb">সদস্য যোগ</button>' : '<span class="mu">সদস্য বদলাতে ম্যানেজার হিসেবে লগইন করুন</span>'}</div>
