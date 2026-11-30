@@ -29,6 +29,7 @@ button.x{background:none;border:0;color:var(--bad);font:inherit}
 th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-space:nowrap}th:first-child,td:first-child{text-align:left}
 .et th,.et td{text-align:center;padding:5px 3px}
 .et input{width:100%;min-width:48px;padding:6px 2px;text-align:center}
+.lg{padding:8px 0;border-bottom:1px solid var(--ln);font-size:14px}.lg:last-child{border:0}
 .pos{color:var(--ac)}.neg{color:var(--bad)}.mu{color:var(--mu);font-size:13px}
 </style>
 </head>
@@ -43,7 +44,7 @@ th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-s
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendEmailVerification,signOut,sendPasswordResetEmail} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,onSnapshot,setDoc} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,doc,onSnapshot,collection,query,orderBy,limit,serverTimestamp,writeBatch} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const OWNER = "israfilhossen213837@gmail.com";
 const firebaseConfig = {
@@ -60,9 +61,9 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = v => Math.round(v * 100) / 100;
 const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
-const TABS = [['sum','সারাংশ'],['meal','মিল'],['bazar','বাজার'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য']];
+const TABS = [['sum','সারাংশ'],['meal','মিল'],['bazar','বাজার'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ']];
 let tab = 'sum', S = {members:[],meals:{},bazar:[],deposits:[],eggs:{}}, ref, unsubM, unsubG, loaded = false, day = today();
-let user = null, mgrs = [], canWrite = false, isOwner = false;
+let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [];
 
 $('#mon').value = today().slice(0, 7);
 $('#mon').onchange = subMonth;
@@ -89,6 +90,10 @@ function watchMgr() {
 }
 onAuthStateChanged(auth, u => { user = u; if (tab === 'login' && u) tab = 'sum'; watchMgr(); updRole(); render(); });
 
+onSnapshot(query(collection(fs, 'logs'), orderBy('t', 'desc'), limit(100)),
+  s => { LOGS = s.docs.map(d => d.data()); if (tab === 'log') render(); },
+  () => { LOGS = []; });
+
 function subMonth() {
   if (unsubM) unsubM(); loaded = false;
   ref = doc(fs, 'months', $('#mon').value);
@@ -100,9 +105,16 @@ function subMonth() {
     if (tab === 'egg' && a && a.classList && a.classList.contains('eg')) recalcEgg(); else render();
   }, () => { $('#view').innerHTML = '<div class="c mu">ডেটা পড়া যায়নি (Firebase সেটআপ চেক করুন)।</div>'; });
 }
-async function save() {
-  try { await setDoc(ref, JSON.parse(JSON.stringify(S))); }
-  catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
+function logEntry(act) {
+  return {t: serverTimestamp(), by: (user?.email || '').toLowerCase().split('@')[0], act, m: $('#mon').value};
+}
+async function save(act) {
+  try {
+    const b = writeBatch(fs);
+    b.set(ref, JSON.parse(JSON.stringify(S)));
+    b.set(doc(collection(fs, 'logs')), logEntry(act));
+    await b.commit();
+  } catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
 }
 const nm = id => (S.members.find(m => m.id === id) || {name:'?'}).name;
 const opts = () => S.members.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
@@ -158,9 +170,9 @@ function render() {
     <div class="mu" style="margin-top:8px">মিল সংখ্যা লিখুন (যেমন ১, ১.৫, ২)। গেস্ট মিল নিজের মিলের সাথে যোগ করুন।</div></div>`;
     $('#dd').onchange = e => { day = e.target.value || today(); render(); };
     v.querySelectorAll('[data-m]').forEach(i => i.onchange = () => {
-      const d = S.meals[day] = S.meals[day] || {}, x = parseFloat(i.value);
-      if (isNaN(x) || x <= 0) delete d[i.dataset.m]; else d[i.dataset.m] = x;
-      save();
+      const id = i.dataset.m, d = S.meals[day] = S.meals[day] || {}, x = parseFloat(i.value), old = d[id] || 0;
+      if (isNaN(x) || x <= 0) delete d[id]; else d[id] = x;
+      save(`মিল | ${day} | ${nm(id)}: ${old} → ${d[id] || 0}`);
     });
 
   } else if (tab === 'bazar' || tab === 'dep') {
@@ -173,9 +185,14 @@ function render() {
         const amt = parseFloat($('#aa').value), id = $('#aw').value;
         if (!(amt > 0) || !id) return alert('সদস্য ও টাকার পরিমাণ দিন');
         const o = {d: $('#ad').value, id, amt}; if (tab === 'bazar') o.note = ($('#an').value || '').trim();
-        S[key].push(o); save();
+        S[key].push(o); save(`${lab} যোগ | ${o.d} | ${nm(id)} ৳${amt}${o.note ? ' | ' + o.note : ''}`);
       };
-      v.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (confirm('মুছে ফেলবেন?')) { S[key].splice(+b.dataset.del, 1); save(); } });
+      v.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+        if (!confirm('মুছে ফেলবেন?')) return;
+        const it = S[key][+b.dataset.del];
+        S[key].splice(+b.dataset.del, 1);
+        save(`${lab} মুছেছে | ${it.d} | ${nm(it.id)} ৳${it.amt}${it.note ? ' | ' + it.note : ''}`);
+      });
     }
 
   } else if (tab === 'egg') {
@@ -188,32 +205,46 @@ function render() {
     v.querySelectorAll('.eg').forEach(i => i.onchange = () => {
       const d = i.dataset.d, k = i.dataset.k, x = parseInt(i.value, 10);
       if (!S.eggs[d] || typeof S.eggs[d] !== 'object') S.eggs[d] = {};
-      const e = S.eggs[d];
+      const e = S.eggs[d], old = e[k] || 0;
       if (isNaN(x) || x <= 0) delete e[k]; else e[k] = x;
       if (!Object.keys(e).length) delete S.eggs[d];
-      recalcEgg(); save();
+      recalcEgg();
+      save(`ডিম | ${d} | ${{b:'ক্রয়', l:'দুপুর', n:'রাত'}[k]}: ${old} → ${e[k] || 0}`);
     });
 
   } else if (tab === 'mem') {
     v.innerHTML = `<div class="c">${canWrite ? '<div class="f"><input id="mn" placeholder="সদস্যের নাম"></div><button class="p" id="mb">সদস্য যোগ</button>' : '<span class="mu">সদস্য বদলাতে ম্যানেজার হিসেবে লগইন করুন</span>'}</div>
     <div class="c">${S.members.map(m => `<div class="r"><span>${esc(m.name)}</span>${canWrite ? `<button class="x" data-rm="${esc(m.id)}">মুছুন</button>` : ''}</div>`).join('') || '<div class="mu">কোনো সদস্য নেই</div>'}</div>`;
     if (canWrite) {
-      $('#mb').onclick = () => { const n = $('#mn').value.trim(); if (!n) return; S.members.push({id: 'm' + Date.now().toString(36), name: n}); save(); };
+      $('#mb').onclick = () => { const n = $('#mn').value.trim(); if (!n) return; S.members.push({id: 'm' + Date.now().toString(36), name: n}); save(`সদস্য যোগ | ${n}`); };
       v.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => {
         if (!confirm('এই সদস্য মুছবেন? তার মিল ও জমার হিসাবও বাদ যাবে (বাজার এন্ট্রি থাকবে না)।')) return;
-        const id = b.dataset.rm;
+        const id = b.dataset.rm, name = nm(id);
         S.members = S.members.filter(m => m.id !== id); S.deposits = S.deposits.filter(x => x.id !== id);
-        S.bazar = S.bazar.filter(x => x.id !== id); Object.values(S.meals).forEach(d => delete d[id]); save();
+        S.bazar = S.bazar.filter(x => x.id !== id); Object.values(S.meals).forEach(d => delete d[id]);
+        save(`সদস্য মুছেছে | ${name} (তার মিল, জমা, বাজার এন্ট্রিসহ)`);
       });
     }
+
+  } else if (tab === 'log') {
+    const fmt = x => x.t ? x.t.toDate().toLocaleString('bn-BD', {day:'numeric', month:'short', hour:'numeric', minute:'2-digit'}) : 'এইমাত্র';
+    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:6px">সর্বশেষ ১০০টি পরিবর্তন। এই লগ কেউ বদলাতে বা মুছতে পারে না।</div>
+    ${LOGS.map(x => `<div class="lg"><b>${esc(x.by || '?')}</b> <span class="mu">${esc(fmt(x))}</span><br>${esc(x.act || '')}</div>`).join('') || '<div class="mu">এখনো কোনো পরিবর্তন নেই</div>'}</div>`;
 
   } else if (tab === 'mgr' && isOwner) {
     v.innerHTML = `<div class="c"><div class="f"><input id="me" type="email" placeholder="নতুন ম্যানেজারের ইমেইল"></div><button class="p" id="mad">ম্যানেজার যোগ</button>
     <div class="mu" style="margin-top:8px">ম্যানেজারকে এই পেজে একই ইমেইল দিয়ে "নতুন অ্যাকাউন্ট" খুলে ইমেইল যাচাই করতে হবে।</div></div>
     <div class="c">${mgrs.map(e => `<div class="r"><span>${esc(e)}</span><button class="x" data-rme="${esc(e)}">সরান</button></div>`).join('') || '<div class="mu">কোনো ম্যানেজার নেই</div>'}</div>`;
-    const put = list => setDoc(doc(fs, 'config', 'managers'), {emails: list}).catch(() => alert('সেভ হয়নি'));
-    $('#mad').onclick = () => { const e = $('#me').value.trim().toLowerCase(); if (e && !mgrs.includes(e)) put([...mgrs, e]); };
-    v.querySelectorAll('[data-rme]').forEach(b => b.onclick = () => put(mgrs.filter(e => e !== b.dataset.rme)));
+    const put = async (list, act) => {
+      try {
+        const b = writeBatch(fs);
+        b.set(doc(fs, 'config', 'managers'), {emails: list});
+        b.set(doc(collection(fs, 'logs')), logEntry(act));
+        await b.commit();
+      } catch (e) { alert('সেভ হয়নি'); }
+    };
+    $('#mad').onclick = () => { const e = $('#me').value.trim().toLowerCase(); if (e && !mgrs.includes(e)) put([...mgrs, e], `ম্যানেজার যোগ | ${e.split('@')[0]}`); };
+    v.querySelectorAll('[data-rme]').forEach(b => b.onclick = () => put(mgrs.filter(e => e !== b.dataset.rme), `ম্যানেজার সরানো হয়েছে | ${b.dataset.rme.split('@')[0]}`));
   }
 }
 
