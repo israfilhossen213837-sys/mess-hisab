@@ -66,6 +66,8 @@ const firebaseConfig = {
   messagingSenderId: "645312782716",
   appId: "1:645312782716:web:09214ac0439e80304d44f9"
 };
+const H2C = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+const JSPDF = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
 
 const app = initializeApp(firebaseConfig), auth = getAuth(app), fs = getFirestore(app);
 const $ = s => document.querySelector(s);
@@ -87,13 +89,19 @@ const dateList = (a, b) => {
   while (d <= e && out.length < 100) { out.push(ymd(d)); d.setDate(d.getDate() + 1); }
   return out;
 };
-// মিলের মান: আগের ডেটায় সংখ্যা (দুপুর ধরা হবে), নতুন ডেটায় {l: দুপুর, n: রাত}
 const mealObj = x => typeof x === 'number' ? {l: x} : (x && typeof x === 'object' ? x : {});
 const mealTot = x => { const o = mealObj(x); return (o.l || 0) + (o.n || 0); };
-const TABS = [['sum','সারাংশ'],['meal','মিল'],['food','খাবার'],['bazar','বাজার'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ']];
-const EMPTY = () => ({members:[],meals:{},bazar:[],deposits:[],eggs:{},food:{},end:''});
-let tab = 'sum', S = EMPTY(), ref, unsubM = null, unsubG = null, unsubL = null, loaded = false, day = '';
-let START = '', pid = '', PERIODS = [];
+const loadLib = (url, ok) => new Promise((res, rej) => {
+  if (ok()) return res();
+  const s = document.createElement('script'); s.src = url; s.onload = res;
+  s.onerror = () => rej(new Error('লাইব্রেরি লোড হয়নি, ইন্টারনেট চেক করুন'));
+  document.head.appendChild(s);
+});
+const TABS = [['sum','সারাংশ'],['meal','মিল'],['food','খাবার'],['bazar','বাজার'],['blist','বাজার লিস্ট'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ']];
+const EMPTY = () => ({members:[],meals:{},bazar:[],deposits:[],eggs:{},food:{},blist:{},end:''});
+
+let tab = 'sum', S = EMPTY(), ref, unsubM = null, unsubG = null, unsubL = null, loaded = false;
+let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [];
 let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [], authReady = false, started = false;
 const dflt = () => { const t = today(); return (t >= START && t <= S.end) ? t : START; };
 
@@ -119,7 +127,7 @@ function updRole() {
   $('#en').disabled = !canWrite;
   $('#pc').style.display = ok ? '' : 'none';
   $('#tabs').style.display = ok ? '' : 'none';
-  const t = TABS.concat(isOwner ? [['mgr','ম্যানেজার']] : []);
+  const t = TABS.concat(isOwner ? [['rcpt','রিসিট'],['mgr','ম্যানেজার']] : []);
   $('#tabs').innerHTML = t.map(x => `<button data-t="${x[0]}">${x[1]}</button>`).join('');
 }
 function watchMgr() {
@@ -135,13 +143,24 @@ function watchLogs() {
     s => { LOGS = s.docs.map(d => d.data()); if (tab === 'log') render(); },
     () => { LOGS = []; });
 }
-async function startData() {
+async function loadPeriods() {
+  try {
+    const snap = await getDocs(collection(fs, 'months'));
+    PERIODS = snap.docs.map(d => {
+      const id = d.id, st = id.length === 7 ? id + '-01' : id, x = d.data();
+      return {st, en: x.end || defEnd(st)};
+    }).filter(p => /^\d{4}-\d{2}-\d{2}$/.test(p.st)).sort((a, b) => b.st.localeCompare(a.st));
+  } catch (e) { PERIODS = []; }
+}
+startData = async function () {
   if (started) return; started = true;
   await loadPeriods();
-  const t = today(), cur = PERIODS.find(p => p.st <= t) || PERIODS[0];
-  if (!$('#st').value) $('#st').value = cur ? cur.st : t.slice(0, 7) + '-01';
+  const t = today(), saved = localStorage.getItem('mh_start');
+  const cur = (saved && /^\d{4}-\d{2}-\d{2}$/.test(saved)) ? saved
+    : ((PERIODS.find(p => p.st <= t) || PERIODS[0] || {st: t.slice(0, 7) + '-01'}).st);
+  $('#st').value = cur;
   subPeriod();
-}
+};
 function stopData() {
   started = false; loaded = false;
   if (unsubM) { unsubM(); unsubM = null; }
@@ -157,15 +176,6 @@ onAuthStateChanged(auth, async u => {
   render();
 });
 
-async function loadPeriods() {
-  try {
-    const snap = await getDocs(collection(fs, 'months'));
-    PERIODS = snap.docs.map(d => {
-      const id = d.id, st = id.length === 7 ? id + '-01' : id, x = d.data();
-      return {st, en: x.end || defEnd(st)};
-    }).filter(p => /^\d{4}-\d{2}-\d{2}$/.test(p.st)).sort((a, b) => b.st.localeCompare(a.st));
-  } catch (e) { PERIODS = []; }
-}
 function renderPer() {
   const sel = $('#per');
   sel.innerHTML = '<option value="">আগের হিসাব দেখুন…</option>' + PERIODS.map(p => `<option value="${p.st}">${fmtD(p.st)} – ${fmtD(p.en)}</option>`).join('');
@@ -177,15 +187,25 @@ function upPer() {
   renderPer();
 }
 
-function subPeriod() {
+subPeriod = function () {
   if (!(user && user.emailVerified)) return;
   START = $('#st').value; if (!START) return;
+  localStorage.setItem('mh_start', START);
   pid = START.endsWith('-01') ? START.slice(0, 7) : START;
-  if (unsubM) unsubM(); loaded = false; day = '';
+  if (unsubM) unsubM(); loaded = false; day = ''; blDay = ''; bDraft = null;
   ref = doc(fs, 'months', pid);
-  unsubM = onSnapshot(ref, s => {
+  unsubM = onSnapshot(ref, async s => {
+    if (!s.exists() && canWrite) {
+      try {
+        const b = writeBatch(fs);
+        b.set(ref, {members:[], meals:{}, bazar:[], deposits:[], eggs:{}, food:{}, blist:{}, end: defEnd(START)});
+        await b.commit();
+      } catch (e) { alert('নতুন সময়কাল সেভ হয়নি: ' + (e.code || '')); }
+      return;
+    }
     const d = s.exists() ? s.data() : {};
-    S = {members: d.members || [], meals: d.meals || {}, bazar: d.bazar || [], deposits: d.deposits || [], eggs: d.eggs || {}, food: d.food || {}, end: d.end || defEnd(START)};
+    S = {members: d.members || [], meals: d.meals || {}, bazar: d.bazar || [], deposits: d.deposits || [],
+         eggs: d.eggs || {}, food: d.food || {}, blist: d.blist || {}, end: d.end || defEnd(START)};
     if (day < START || day > S.end) day = dflt();
     $('#en').value = S.end;
     if (s.exists()) upPer(); else renderPer();
@@ -193,10 +213,11 @@ function subPeriod() {
     const a = document.activeElement, cl = a && a.classList;
     if (cl && cl.contains('eg') && tab === 'egg') recalcEgg();
     else if (cl && cl.contains('eg') && tab === 'meal') recalcMeal();
-    else if (cl && cl.contains('fd') && tab === 'food') { /* লেখার সময় পেজ নতুন করে আঁকা হবে না */ }
+    else if (cl && (cl.contains('fd') || cl.contains('bi'))) {}
     else render();
   }, () => { $('#view').innerHTML = '<div class="c mu">ডেটা পড়া যায়নি (লগইন বা Firebase সেটআপ চেক করুন)।</div>'; });
-}
+};
+
 function logEntry(act) {
   return {t: serverTimestamp(), by: (user?.email || '').toLowerCase().split('@')[0], act, m: pid};
 }
@@ -210,19 +231,18 @@ async function save(act) {
 }
 async function delLogs() {
   try {
-    const snap = await getDocs(query(collection(fs, 'logs'), where('m', '==', pid)));
+    const snap = await getDocs(query(collection(fs, 'logs'), where('m', 'in', [pid, '_ওনার'])));
     const ds = snap.docs;
     for (let i = 0; i < ds.length; i += 400) {
       const b = writeBatch(fs); ds.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit();
     }
-    const b2 = writeBatch(fs);
-    b2.set(doc(collection(fs, 'logs')), {...logEntry(`লগ মুছেছে | সময়কাল ${fmtD(START)} – ${fmtD(S.end)} (${ds.length}টি এন্ট্রি)`), m: '_ওনার'});
-    await b2.commit();
     alert(`${ds.length}টি লগ মুছে ফেলা হয়েছে`);
   } catch (e) { alert('লগ মুছতে পারেনি: ' + (e.code || '')); }
 }
+
 const nm = id => (S.members.find(m => m.id === id) || {name:'?'}).name;
-const opts = () => S.members.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+const nmN = id => { const i = S.members.findIndex(m => m.id === id); return i < 0 ? '?' : `${i + 1}. ${S.members[i].name}`; };
+const opts = () => S.members.map((m, i) => `<option value="${esc(m.id)}">${i + 1}. ${esc(m.name)}</option>`).join('');
 
 function mealTotals() {
   const mc = {}; S.members.forEach(m => mc[m.id] = 0);
@@ -243,7 +263,6 @@ function recalcMeal() {
   S.members.forEach(m => { const c = document.querySelector(`[data-mt="${m.id}"]`); if (c) c.textContent = num(mc[m.id]); });
   const c = $('#mtt'); if (c) c.textContent = num(Object.values(mc).reduce((a, b) => a + b, 0));
 }
-
 function eggRows() {
   let bal = 0, tb = 0, tl = 0, tn = 0; const rows = [];
   dateList(START, S.end).forEach(ds => {
@@ -260,11 +279,116 @@ function recalcEgg() {
   set('#etb', r.tb); set('#etl', r.tl); set('#etn', r.tn); set('#etr', r.bal);
 }
 
+async function makeJpg(title, items, fname) {
+  await loadLib(H2C, () => window.html2canvas);
+  const host = document.createElement('div');
+  host.style.cssText = 'position:absolute;left:-10000px;top:0;width:600px;background:#fff;color:#111;padding:28px;font-family:"Hind Siliguri","Noto Sans Bengali",system-ui,sans-serif;font-size:18px;line-height:1.7';
+  host.innerHTML = `<div style="font-size:26px;font-weight:700;margin-bottom:12px">${esc(title)}</div>` +
+    (items.length ? items.map((x, i) => `<div style="border-bottom:1px solid #ddd;padding:6px 0">${i + 1}. ${esc(x)}</div>`).join('') : '<div>কোনো আইটেম নেই</div>');
+  document.body.appendChild(host);
+  try {
+    const cv = await window.html2canvas(host, {scale: 2, backgroundColor: '#ffffff'});
+    const a = document.createElement('a'); a.href = cv.toDataURL('image/jpeg', 0.92); a.download = fname;
+    document.body.appendChild(a); a.click(); a.remove();
+  } finally { host.remove(); }
+}
+
+const PCSS = `<style>
+#pdfhost .rt{width:100%;border-collapse:collapse}
+#pdfhost .rt th,#pdfhost .rt td{border:1px solid #999;padding:4px 6px;font-size:13px;text-align:left;white-space:normal;vertical-align:top;color:#111;background:#fff}
+#pdfhost .rt th{background:#e9ecef}
+#pdfhost .rt td.sec{background:#dcefe4;font-weight:700}
+#pdfhost h2{margin:0 0 4px;font-size:20px}
+#pdfhost .sm{font-size:13px;color:#333;margin:2px 0}
+</style>`;
+function debtData() {
+  const k = calc(), pos = k.rows.filter(r => r.bal > 0.005), neg = k.rows.filter(r => r.bal < -0.005), zero = k.rows.filter(r => Math.abs(r.bal) <= 0.005);
+  const sp = pos.reduce((a, r) => a + r.bal, 0), sn = neg.reduce((a, r) => a - r.bal, 0), td = k.rows.reduce((a, r) => a + r.dep, 0);
+  const R = r => `<tr><td>${esc(r.name)}</td><td>${num(r.meal)}</td><td>${num(r.cost)}</td><td>${num(r.dep)}</td><td><b>${num(Math.abs(r.bal))}</b></td></tr>`;
+  const sec = t => `<tr><td class="sec" colspan="5">${t}</td></tr>`;
+  const tot = (t, v) => `<tr><td colspan="4"><b>${t}</b></td><td><b>${num(v)}</b></td></tr>`;
+  const none = '<tr><td colspan="5">কেউ নেই</td></tr>';
+  const rows = [sec('ফেরত দিতে হবে (যাদের জমা বেশি)'), ...(pos.length ? pos.map(R) : [none]), tot('মোট ফেরত', sp),
+    sec('পাওনা (যাদের কাছ থেকে নিতে হবে)'), ...(neg.length ? neg.map(R) : [none]), tot('মোট পাওনা', sn)];
+  if (zero.length) rows.push(sec('হিসাব মিটে গেছে'), `<tr><td colspan="5">${zero.map(r => esc(r.name)).join(', ')}</td></tr>`);
+  const head = `<h2>দেনা-পাওনার হিসাব</h2><div class="sm">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}</div>
+    <div class="sm">মোট মিল: <b>${num(k.tm)}</b> · মোট বাজার: <b>৳${num(k.tb)}</b> · মিল রেট: <b>৳${num(k.rate)}</b> · মোট জমা: <b>৳${num(td)}</b></div>
+    <div class="sm" style="margin-bottom:10px">ম্যানেজারের হাতে থাকার কথা (মোট জমা − মোট বাজার): <b>৳${num(td - k.tb)}</b></div>`;
+  const thead = '<tr><th>নাম</th><th>মিল</th><th>খরচ (৳)</th><th>জমা (৳)</th><th>টাকা (৳)</th></tr>';
+  const foot = `<div class="sm" style="margin-top:12px">রিপোর্ট তৈরির তারিখ: ${fmtD(today())}</div>`;
+  return {head, thead, rows, foot};
+}
+async function logData() {
+  const snap = await getDocs(query(collection(fs, 'logs'), where('m', '==', pid)));
+  const ms = x => x.t ? x.t.toMillis() : 9e15;
+  const L = snap.docs.map(d => d.data()).sort((a, b) => ms(a) - ms(b));
+  if (!L.length) return null;
+  const fm = x => x.t ? x.t.toDate().toLocaleString('en-GB', {day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit'}) : '-';
+  const rows = L.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(fm(x))}</td><td>${esc(x.by || '?')}</td><td>${esc(x.act || '')}</td></tr>`);
+  const head = `<h2>পরিবর্তনের লগ</h2><div class="sm">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}</div><div class="sm" style="margin-bottom:10px">মোট এন্ট্রি: <b>${L.length}</b>টি</div>`;
+  const thead = '<tr><th style="width:40px">ক্রম</th><th style="width:130px">সময়</th><th style="width:110px">কে</th><th>কী বদলেছে</th></tr>';
+  const foot = `<div class="sm" style="margin-top:12px">রিপোর্ট তৈরির তারিখ: ${fmtD(today())}</div>`;
+  return {head, thead, rows, foot};
+}
+async function makePdf(kind) {
+  const say = t => { const m = $('#rmsg'); if (m) m.textContent = t; };
+  if (!isOwner) return alert('শুধু ওনার এটা করতে পারেন');
+  let host = null;
+  try {
+    say('তৈরি হচ্ছে… একটু অপেক্ষা করুন');
+    await loadLib(H2C, () => window.html2canvas);
+    await loadLib(JSPDF, () => window.jspdf);
+    const d = kind === 'debt' ? debtData() : await logData();
+    if (!d) return say('এই সময়কালে কোনো লগ নেই।');
+    host = document.createElement('div');
+    host.id = 'pdfhost';
+    host.style.cssText = 'position:absolute;left:-10000px;top:0;width:794px;background:#fff;color:#111;font-family:"Hind Siliguri","Noto Sans Bengali",system-ui,sans-serif';
+    host.innerHTML = PCSS;
+    document.body.appendChild(host);
+    const MAXH = 1039, pages = [];
+    const over = p => p.firstElementChild.offsetHeight > MAXH;
+    const newPage = first => {
+      const pg = document.createElement('div');
+      pg.style.cssText = 'position:relative;width:794px;height:1123px;padding:36px 36px 48px;box-sizing:border-box;overflow:hidden;background:#fff;color:#111;font-size:13px;line-height:1.45';
+      pg.innerHTML = `<div class="in">${first ? d.head : ''}<table class="rt"><thead>${d.thead}</thead><tbody></tbody></table><div class="ft"></div></div>`;
+      host.appendChild(pg); pages.push(pg); return pg;
+    };
+    let pg = newPage(true), idx = 0;
+    while (true) {
+      const tb = pg.querySelector('tbody'); let added = 0;
+      while (idx < d.rows.length) {
+        tb.insertAdjacentHTML('beforeend', d.rows[idx]);
+        if (over(pg) && added > 0) { tb.lastElementChild.remove(); break; }
+        idx++; added++;
+      }
+      if (idx >= d.rows.length) break;
+      pg = newPage(false);
+    }
+    pg.querySelector('.ft').innerHTML = d.foot;
+    if (over(pg)) {
+      pg.querySelector('.ft').innerHTML = '';
+      const last = newPage(false); last.querySelector('table').remove(); last.querySelector('.ft').innerHTML = d.foot;
+    }
+    pages.forEach((p, i) => p.insertAdjacentHTML('beforeend', `<div style="position:absolute;bottom:16px;right:36px;font-size:11px;color:#666">পেজ ${i + 1}/${pages.length}</div>`));
+    const {jsPDF} = window.jspdf, pdf = new jsPDF({unit: 'mm', format: 'a4'});
+    for (let i = 0; i < pages.length; i++) {
+      say(`পেজ ${i + 1}/${pages.length} তৈরি হচ্ছে…`);
+      const cv = await window.html2canvas(pages[i], {scale: 2, backgroundColor: '#ffffff'});
+      if (i) pdf.addPage();
+      pdf.addImage(cv.toDataURL('image/jpeg', 0.85), 'JPEG', 0, 0, 210, 297);
+    }
+    pdf.save(`${kind === 'debt' ? 'dena-pawna' : 'log'}_${START}_to_${S.end}.pdf`);
+    say('PDF ডাউনলোড শুরু হয়েছে। ফোনের Downloads ফোল্ডারে দেখুন।');
+  } catch (e) { say('PDF তৈরি করা যায়নি: ' + (e && e.message ? e.message : e)); }
+  finally { if (host) host.remove(); }
+}
+
 function render() {
   const v = $('#view');
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
   if (!authReady) { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
   if (!user || !user.emailVerified) return loginView(v);
+  if (tab === 'rcpt' && !isOwner) tab = 'sum';
   if (!loaded) { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
   const dis = canWrite ? '' : 'disabled', rng = `min="${START}" max="${S.end}"`;
 
@@ -273,7 +397,7 @@ function render() {
     v.innerHTML = `<div class="mu" style="margin-bottom:8px">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}</div>
     <div class="c big"><div><b>${num(k.tm)}</b><span>মোট মিল</span></div><div><b>৳${num(k.tb)}</b><span>মোট বাজার</span></div><div><b>৳${num(k.rate)}</b><span>মিল রেট</span></div></div>
     <div class="c sc"><table><tr><th>নাম</th><th>মিল</th><th>খরচ</th><th>জমা</th><th>পাওনা/দেনা</th></tr>
-    ${k.rows.map(r => `<tr><td>${esc(r.name)}</td><td>${num(r.meal)}</td><td>${num(r.cost)}</td><td>${num(r.dep)}</td><td class="${r.bal >= 0 ? 'pos' : 'neg'}">${r.bal >= 0 ? '+' : '−'}${Math.abs(num(r.bal))}</td></tr>`).join('') || '<tr><td colspan="5" class="mu">আগে "সদস্য" ট্যাবে নাম যোগ করুন</td></tr>'}</table>
+    ${k.rows.map((r, i) => `<tr><td>${i + 1}. ${esc(r.name)}</td><td>${num(r.meal)}</td><td>${num(r.cost)}</td><td>${num(r.dep)}</td><td class="${r.bal >= 0 ? 'pos' : 'neg'}">${r.bal >= 0 ? '+' : '−'}${Math.abs(num(r.bal))}</td></tr>`).join('') || '<tr><td colspan="5" class="mu">আগে "সদস্য" ট্যাবে নাম যোগ করুন</td></tr>'}</table>
     <div class="mu" style="margin-top:8px">+ মানে মেস থেকে ফেরত পাবে, − মানে আরও দিতে হবে।</div></div>
     <div class="c">🥚 ডিম: ক্রয় <b>${g.tb}</b> টি, খাওয়া <b>${g.tl + g.tn}</b> টি, অবশিষ্ট <b>${g.bal}</b> টি</div>`;
 
@@ -282,9 +406,9 @@ function render() {
     const inp = (id, k) => `<input type="number" min="0" step="0.5" inputmode="decimal" class="eg" data-m="${esc(id)}" data-k="${k}" value="${mealObj(dm[id])[k] ?? ''}" placeholder="0" ${dis}>`;
     v.innerHTML = `<div class="c"><div class="f"><label class="mu">তারিখ<br><input type="date" id="dd" value="${day}" ${rng} style="width:100%"></label></div>
     <div class="sc"><table class="et"><tr><th>নাম</th><th>দুপুর</th><th>রাত</th><th>সর্বমোট</th></tr>
-    ${S.members.map(m => `<tr><td>${esc(m.name)}</td><td>${inp(m.id, 'l')}</td><td>${inp(m.id, 'n')}</td><td><b data-mt="${esc(m.id)}">${num(mc[m.id])}</b></td></tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
+    ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td><td>${inp(m.id, 'l')}</td><td>${inp(m.id, 'n')}</td><td><b data-mt="${esc(m.id)}">${num(mc[m.id])}</b></td></tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
     <tr><td><b>মোট</b></td><td></td><td></td><td><b id="mtt">${num(tot)}</b></td></tr></table></div>
-    <div class="mu" style="margin-top:8px">দুপুর/রাতের মিল সংখ্যা লিখুন (যেমন ১, ১.৫, ২)। সর্বমোট = পুরো সময়কালে ওই সদস্যের মোট মিল। গেস্ট মিল নিজের মিলের সাথে যোগ করুন।${canWrite ? '' : ' লিখতে ম্যানেজার হিসেবে লগইন করুন।'}</div></div>`;
+    <div class="mu" style="margin-top:8px">দুপুর/রাতের মিল সংখ্যা লিখুন (যেমন ১, ১.৫, ২)। সর্বমোট = পুরো সময়কালে ওই সদস্যের মোট মিল।${canWrite ? '' : ' লিখতে ম্যানেজার হিসেবে লগইন করুন।'}</div></div>`;
     $('#dd').onchange = e => { day = e.target.value || dflt(); render(); };
     v.querySelectorAll('.eg').forEach(i => i.onchange = () => {
       const id = i.dataset.m, k = i.dataset.k, x = parseFloat(i.value);
@@ -312,38 +436,49 @@ function render() {
       save(`খাবার | ${d} | ${{b:'সকাল', l:'দুপুর', n:'রাত'}[k]}: ${old || '-'} → ${val || '-'}`);
     });
 
-  } else if (tab === 'bazar' || tab === 'dep') {
-    const key = tab === 'bazar' ? 'bazar' : 'deposits', lab = tab === 'bazar' ? 'বাজার খরচ' : 'জমা';
-    const form = `<div class="c">${canWrite ? `<div class="f"><input type="date" id="ad" value="${dflt()}" ${rng}><select id="aw">${opts()}</select><input type="number" id="aa" placeholder="টাকা" inputmode="decimal">${tab === 'bazar' ? '<input id="an" placeholder="কী কিনলেন">' : ''}</div><button class="p" id="ab">যোগ করুন</button>` : `<span class="mu">যোগ করতে ম্যানেজার হিসেবে লগইন করুন</span>`}</div>`;
-    let body;
-    if (tab === 'bazar') {
-      const list = S.bazar.map((x, i) => ({...x, i})).reverse();
-      body = `<div class="c">${list.map(x => `<div class="r"><span>${esc(x.d)} · ${esc(nm(x.id))}${x.note ? ' · ' + esc(x.note) : ''}</span><span><b>৳${num(x.amt)}</b> ${canWrite ? `<button class="x" data-del="${x.i}">✕</button>` : ''}</span></div>`).join('') || `<div class="mu">এখনো কোনো ${lab} নেই</div>`}</div>`;
-    } else {
-      const rows = S.members.map(m => {
-        const l = S.deposits.map((x, i) => ({...x, i})).filter(x => x.id === m.id);
-        return {m, l, t: l.reduce((a, b) => a + b.amt, 0)};
-      });
-      const gt = rows.reduce((a, r) => a + r.t, 0);
-      body = `<div class="c sc"><table class="dp"><tr><th>নাম</th><th>জমা</th><th>সর্বমোট</th></tr>
-      ${rows.map(r => `<tr><td>${esc(r.m.name)}</td><td>${r.l.map(x => `<span>${num(x.amt)}${canWrite ? `<button class="x" data-del="${x.i}">✕</button>` : ''}</span>`).join('+') || '<span class="mu">-</span>'}</td><td><b>৳${num(r.t)}</b></td></tr>`).join('') || '<tr><td colspan="3" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
-      <tr><td><b>মোট</b></td><td></td><td><b>৳${num(gt)}</b></td></tr></table>
-      <div class="mu" style="margin-top:8px">কোন তারিখে কত জমা হয়েছে তা "লগ" ট্যাবে দেখা যাবে।</div></div>`;
-    }
-    v.innerHTML = form + body;
+  } else if (tab === 'bazar') {
+    const form = `<div class="c">${canWrite ? `<div class="f"><input type="date" id="ad" value="${dflt()}" ${rng}><select id="aw">${opts()}</select><input type="number" id="aa" placeholder="টাকা" inputmode="decimal"><input id="an" placeholder="কী কিনলেন"></div><button class="p" id="ab">যোগ করুন</button>` : `<span class="mu">যোগ করতে ম্যানেজার হিসেবে লগইন করুন</span>`}</div>`;
+    const list = S.bazar.map((x, i) => ({...x, i})).reverse();
+    v.innerHTML = form + `<div class="c">${list.map(x => `<div class="r"><span>${esc(x.d)} · ${esc(nmN(x.id))}${x.note ? ' · ' + esc(x.note) : ''}</span><span><b>৳${num(x.amt)}</b> ${canWrite ? `<button class="x" data-del="${x.i}">✕</button>` : ''}</span></div>`).join('') || '<div class="mu">এখনো কোনো বাজার খরচ নেই</div>'}</div>`;
     if (canWrite) {
       $('#ab').onclick = () => {
         const amt = parseFloat($('#aa').value), id = $('#aw').value;
         if (!(amt > 0) || !id) return alert('সদস্য ও টাকার পরিমাণ দিন');
-        const o = {d: $('#ad').value || dflt(), id, amt}; if (tab === 'bazar') o.note = ($('#an').value || '').trim();
-        S[key].push(o); save(`${lab} যোগ | ${o.d} | ${nm(id)} ৳${amt}${o.note ? ' | ' + o.note : ''}`);
+        const o = {d: $('#ad').value || dflt(), id, amt, note: ($('#an').value || '').trim()};
+        S.bazar.push(o); save(`বাজার যোগ | ${o.d} | ${nm(id)} ৳${amt}${o.note ? ' | ' + o.note : ''}`);
       };
       v.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
         if (!confirm('মুছে ফেলবেন?')) return;
-        const it = S[key][+b.dataset.del];
-        S[key].splice(+b.dataset.del, 1);
-        save(`${lab} মুছেছে | ${it.d} | ${nm(it.id)} ৳${it.amt}${it.note ? ' | ' + it.note : ''}`);
+        const it = S.bazar[+b.dataset.del];
+        S.bazar.splice(+b.dataset.del, 1);
+        save(`বাজার মুছেছে | ${it.d} | ${nm(it.id)} ৳${it.amt}${it.note ? ' | ' + it.note : ''}`);
       });
+    }
+
+  } else if (tab === 'blist') {
+    const bd = blDay || dflt(), items = bDraft || ((S.blist && S.blist[bd]) || []);
+    v.innerHTML = `<div class="c"><div class="f"><label class="mu">তারিখ<br><input type="date" id="bd" value="${bd}" ${rng} style="width:100%"></label></div>
+    ${canWrite ? `<div id="bl">${items.map((x, i) => `<div class="r"><input class="bi" value="${esc(x)}" style="flex:1"><button class="x" data-bx="${i}">✕</button></div>`).join('')}</div>
+    <div class="f" style="margin-top:8px"><input id="bn" placeholder="নতুন আইটেম (যেমন: আলু ২ কেজি)"><button class="s" id="ba">যোগ</button></div>
+    <button class="p" id="bsv">লিস্ট সেভ করুন</button>`
+    : (items.map((x, i) => `<div class="r"><span>${i + 1}. ${esc(x)}</span></div>`).join('') || '<div class="mu">এই তারিখে কোনো লিস্ট নেই</div>')}
+    <button class="s" id="bjd" style="margin-top:10px">JPG হিসেবে ডাউনলোড</button>
+    <div id="bmsg" class="mu" style="margin-top:6px"></div></div>`;
+    const cur = () => [...document.querySelectorAll('.bi')].map(i => i.value.trim()).filter(Boolean);
+    $('#bd').onchange = e => { blDay = e.target.value || dflt(); bDraft = null; render(); };
+    $('#bjd').onclick = async () => {
+      const msg = $('#bmsg'), list = canWrite ? cur() : items;
+      try { msg.textContent = 'তৈরি হচ্ছে…'; await makeJpg(`বাজার লিস্ট · ${fmtD(bd)}`, list, `bazar_${bd}.jpg`); msg.textContent = 'JPG ডাউনলোড শুরু হয়েছে'; }
+      catch (e) { msg.textContent = 'JPG তৈরি হয়নি: ' + (e.message || e); }
+    };
+    if (canWrite) {
+      $('#ba').onclick = () => { const val = $('#bn').value.trim(); if (!val) return; bDraft = [...cur(), val]; render(); };
+      v.querySelectorAll('[data-bx]').forEach(b => b.onclick = () => { const c = cur(); c.splice(+b.dataset.bx, 1); bDraft = c; render(); });
+      $('#bsv').onclick = () => {
+        const arr = cur(); S.blist = S.blist || {};
+        if (arr.length) S.blist[bd] = arr; else delete S.blist[bd];
+        bDraft = null; save(`বাজার লিস্ট | ${fmtD(bd)} | ${arr.length}টি আইটেম`);
+      };
     }
 
   } else if (tab === 'egg') {
@@ -363,9 +498,35 @@ function render() {
       save(`ডিম | ${d} | ${{b:'ক্রয়', l:'দুপুর', n:'রাত'}[k]}: ${old} → ${e[k] || 0}`);
     });
 
+  } else if (tab === 'dep') {
+    const rows = S.members.map(m => {
+      const l = S.deposits.map((x, i) => ({...x, i})).filter(x => x.id === m.id);
+      return {m, l, t: l.reduce((a, b) => a + b.amt, 0)};
+    });
+    const gt = rows.reduce((a, r) => a + r.t, 0);
+    v.innerHTML = `<div class="c">${canWrite ? `<div class="f"><input type="date" id="ad" value="${dflt()}" ${rng}><select id="aw">${opts()}</select><input type="number" id="aa" placeholder="টাকা" inputmode="decimal"></div><button class="p" id="ab">যোগ করুন</button>` : `<span class="mu">যোগ করতে ম্যানেজার হিসেবে লগইন করুন</span>`}</div>
+    <div class="c sc"><table class="dp"><tr><th>নাম</th><th>জমা</th><th>সর্বমোট</th></tr>
+    ${rows.map((r, i) => `<tr><td>${i + 1}. ${esc(r.m.name)}</td><td>${r.l.map(x => `<span>${num(x.amt)}${canWrite ? ` <button class="x" data-del="${x.i}">✕</button>` : ''}</span>`).join(' + ') || '<span class="mu">-</span>'}</td><td><b>৳${num(r.t)}</b></td></tr>`).join('') || '<tr><td colspan="3" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
+    <tr><td><b>মোট</b></td><td></td><td><b>৳${num(gt)}</b></td></tr></table>
+    <div class="mu" style="margin-top:8px">কোন তারিখে কত জমা হয়েছে তা "লগ" ট্যাবে দেখা যাবে।</div></div>`;
+    if (canWrite) {
+      $('#ab').onclick = () => {
+        const amt = parseFloat($('#aa').value), id = $('#aw').value;
+        if (!(amt > 0) || !id) return alert('সদস্য ও টাকার পরিমাণ দিন');
+        const o = {d: $('#ad').value || dflt(), id, amt};
+        S.deposits.push(o); save(`জমা যোগ | ${o.d} | ${nm(id)} ৳${amt}`);
+      };
+      v.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+        if (!confirm('মুছে ফেলবেন?')) return;
+        const it = S.deposits[+b.dataset.del];
+        S.deposits.splice(+b.dataset.del, 1);
+        save(`জমা মুছেছে | ${it.d} | ${nm(it.id)} ৳${it.amt}`);
+      });
+    }
+
   } else if (tab === 'mem') {
     v.innerHTML = `<div class="c">${canWrite ? '<div class="f"><input id="mn" placeholder="সদস্যের নাম"></div><button class="p" id="mb">সদস্য যোগ</button>' : '<span class="mu">সদস্য বদলাতে ম্যানেজার হিসেবে লগইন করুন</span>'}</div>
-    <div class="c">${S.members.map(m => `<div class="r"><span>${esc(m.name)}</span>${canWrite ? `<button class="x" data-rm="${esc(m.id)}">মুছুন</button>` : ''}</div>`).join('') || '<div class="mu">কোনো সদস্য নেই</div>'}</div>`;
+    <div class="c">${S.members.map((m, i) => `<div class="r"><span>${i + 1}. ${esc(m.name)}</span>${canWrite ? `<button class="x" data-rm="${esc(m.id)}">মুছুন</button>` : ''}</div>`).join('') || '<div class="mu">কোনো সদস্য নেই</div>'}</div>`;
     if (canWrite) {
       $('#mb').onclick = () => { const n = $('#mn').value.trim(); if (!n) return; S.members.push({id: 'm' + Date.now().toString(36), name: n}); save(`সদস্য যোগ | ${n}`); };
       v.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => {
@@ -379,7 +540,7 @@ function render() {
 
   } else if (tab === 'log') {
     const fmt = x => x.t ? x.t.toDate().toLocaleString('bn-BD', {year:'numeric', day:'numeric', month:'short', hour:'numeric', minute:'2-digit'}) : 'এইমাত্র';
-    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:6px">সব পরিবর্তন (মোট ${LOGS.length}টি)। ম্যানেজাররা লগ বদলাতে বা মুছতে পারেন না, শুধু ওনার সময়কাল শেষে মুছতে পারেন।</div>
+    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:6px">সব পরিবর্তন (মোট ${LOGS.length}টি)। ম্যানেজাররা লগ বদলাতে বা মুছতে পারেন না।</div>
     ${isOwner ? `<div style="margin-bottom:8px"><button class="s" id="dl" style="color:var(--bad)">এই সময়কালের লগ মুছুন (${fmtD(START)} – ${fmtD(S.end)})</button></div>` : ''}
     ${LOGS.map(x => `<div class="lg"><b>${esc(x.by || '?')}</b> <span class="mu">${esc(fmt(x))}${pl(x.m) ? ' · সময়কাল ' + pl(x.m) : ''}</span><br>${esc(x.act || '')}</div>`).join('') || '<div class="mu">এখনো কোনো পরিবর্তন নেই</div>'}</div>`;
     const dl = $('#dl');
@@ -387,6 +548,14 @@ function render() {
       if (!confirm(`${fmtD(START)} – ${fmtD(S.end)} সময়কালের সব লগ মুছে যাবে। আর ফেরত আনা যাবে না। মুছবেন?`)) return;
       await delLogs();
     };
+
+  } else if (tab === 'rcpt' && isOwner) {
+    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}<br>অন্য সময়কালের রিসিট চাইলে ওপরের ড্রপডাউন থেকে সময়কাল বেছে নিন।</div>
+    <div class="f"><button class="p" id="r1">দেনা পাওনা</button><button class="p" id="r2">লগ</button></div>
+    <div class="mu">বোতাম চাপলে PDF তৈরি হয়ে ডাউনলোড হবে। শুধু ওনার এটা করতে পারেন।</div>
+    <div id="rmsg" class="mu" style="margin-top:8px"></div></div>`;
+    $('#r1').onclick = () => makePdf('debt');
+    $('#r2').onclick = () => makePdf('log');
 
   } else if (tab === 'mgr' && isOwner) {
     v.innerHTML = `<div class="c"><div class="f"><input id="me" type="email" placeholder="নতুন ম্যানেজারের ইমেইল"></div><button class="p" id="mad">ম্যানেজার যোগ</button>
@@ -430,158 +599,6 @@ function loginView(v) {
 }
 
 updRole(); render();
-  delLogs = async function () {
-  try {
-    const snap = await getDocs(query(collection(fs, 'logs'), where('m', 'in', [pid, '_ওনার'])));
-    const ds = snap.docs;
-    for (let i = 0; i < ds.length; i += 400) {
-      const b = writeBatch(fs); ds.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit();
-    }
-    alert(`${ds.length}টি লগ মুছে ফেলা হয়েছে`);
-  } catch (e) { alert('লগ মুছতে পারেনি: ' + (e.code || '')); }
-};
-  {
-  const _upd = updRole;
-  updRole = function () {
-    _upd();
-    if (!canWrite) { const b = document.querySelector('#tabs [data-t="log"]'); if (b) b.remove(); }
-  };
-  const _wl = watchLogs;
-  watchLogs = function () { if (canWrite) _wl(); };
-  updRole();
-}
-  /* ===== রিসিট ট্যাব (শুধু ওনার) ===== */
-{
-  const loadLib = (url, ok) => new Promise((res, rej) => {
-    if (ok()) return res();
-    const s = document.createElement('script'); s.src = url; s.onload = res;
-    s.onerror = () => rej(new Error('লাইব্রেরি লোড হয়নি, ইন্টারনেট চেক করুন'));
-    document.head.appendChild(s);
-  });
-  const CSS = `<style>
-#pdfhost .rt{width:100%;border-collapse:collapse}
-#pdfhost .rt th,#pdfhost .rt td{border:1px solid #999;padding:4px 6px;font-size:13px;text-align:left;white-space:normal;vertical-align:top;color:#111;background:#fff}
-#pdfhost .rt th{background:#e9ecef}
-#pdfhost .rt td.sec{background:#dcefe4;font-weight:700}
-#pdfhost h2{margin:0 0 4px;font-size:20px}
-#pdfhost .sm{font-size:13px;color:#333;margin:2px 0}
-</style>`;
-
-  const debtData = () => {
-    const k = calc(), pos = k.rows.filter(r => r.bal > 0.005), neg = k.rows.filter(r => r.bal < -0.005), zero = k.rows.filter(r => Math.abs(r.bal) <= 0.005);
-    const sp = pos.reduce((a, r) => a + r.bal, 0), sn = neg.reduce((a, r) => a - r.bal, 0), td = k.rows.reduce((a, r) => a + r.dep, 0);
-    const R = r => `<tr><td>${esc(r.name)}</td><td>${num(r.meal)}</td><td>${num(r.cost)}</td><td>${num(r.dep)}</td><td><b>${num(Math.abs(r.bal))}</b></td></tr>`;
-    const sec = t => `<tr><td class="sec" colspan="5">${t}</td></tr>`;
-    const tot = (t, v) => `<tr><td colspan="4"><b>${t}</b></td><td><b>${num(v)}</b></td></tr>`;
-    const none = '<tr><td colspan="5">কেউ নেই</td></tr>';
-    const rows = [sec('ফেরত দিতে হবে (যাদের জমা বেশি)'), ...(pos.length ? pos.map(R) : [none]), tot('মোট ফেরত', sp),
-      sec('পাওনা (যাদের কাছ থেকে নিতে হবে)'), ...(neg.length ? neg.map(R) : [none]), tot('মোট পাওনা', sn)];
-    if (zero.length) rows.push(sec('হিসাব মিটে গেছে'), `<tr><td colspan="5">${zero.map(r => esc(r.name)).join(', ')}</td></tr>`);
-    const head = `<h2>দেনা-পাওনার হিসাব</h2><div class="sm">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}</div>
-      <div class="sm">মোট মিল: <b>${num(k.tm)}</b> · মোট বাজার: <b>৳${num(k.tb)}</b> · মিল রেট: <b>৳${num(k.rate)}</b> · মোট জমা: <b>৳${num(td)}</b></div>
-      <div class="sm" style="margin-bottom:10px">ম্যানেজারের হাতে থাকার কথা (মোট জমা − মোট বাজার): <b>৳${num(td - k.tb)}</b></div>`;
-    const thead = '<tr><th>নাম</th><th>মিল</th><th>খরচ (৳)</th><th>জমা (৳)</th><th>টাকা (৳)</th></tr>';
-    const foot = `<div class="sm" style="margin-top:12px">রিপোর্ট তৈরির তারিখ: ${fmtD(today())}</div>`;
-    return {head, thead, rows, foot};
-  };
-
-  const logData = async () => {
-    const snap = await getDocs(query(collection(fs, 'logs'), where('m', '==', pid)));
-    const ms = x => x.t ? x.t.toMillis() : 9e15;
-    const L = snap.docs.map(d => d.data()).sort((a, b) => ms(a) - ms(b));
-    if (!L.length) return null;
-    const fm = x => x.t ? x.t.toDate().toLocaleString('en-GB', {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'}) : '-';
-    const rows = L.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(fm(x))}</td><td>${esc(x.by || '?')}</td><td>${esc(x.act || '')}</td></tr>`);
-    const head = `<h2>পরিবর্তনের লগ</h2><div class="sm">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}</div><div class="sm" style="margin-bottom:10px">মোট এন্ট্রি: <b>${L.length}</b>টি</div>`;
-    const thead = '<tr><th style="width:40px">ক্রম</th><th style="width:130px">সময়</th><th style="width:110px">কে</th><th>কী বদলেছে</th></tr>';
-    const foot = `<div class="sm" style="margin-top:12px">রিপোর্ট তৈরির তারিখ: ${fmtD(today())}</div>`;
-    return {head, thead, rows, foot};
-  };
-
-  const makePdf = async kind => {
-    const msg = $('#rmsg'), say = t => { if (msg) msg.textContent = t; };
-    if (!isOwner) return alert('শুধু ওনার এটা করতে পারেন');
-    let host;
-    try {
-      say('তৈরি হচ্ছে… একটু অপেক্ষা করুন');
-      await loadLib('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', () => window.html2canvas);
-      await loadLib('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js', () => window.jspdf);
-      const d = kind === 'debt' ? debtData() : await logData();
-      if (!d) { say('এই সময়কালে কোনো লগ নেই।'); return; }
-      host = document.createElement('div');
-      host.id = 'pdfhost';
-      host.style.cssText = 'position:absolute;left:-10000px;top:0;width:794px;background:#fff;color:#111;font-family:"Hind Siliguri","Noto Sans Bengali",system-ui,sans-serif';
-      host.innerHTML = CSS;
-      document.body.appendChild(host);
-      const MAXH = 1039, pages = [];
-      const over = p => p.firstElementChild.offsetHeight > MAXH;
-      const newPage = first => {
-        const pg = document.createElement('div');
-        pg.style.cssText = 'position:relative;width:794px;height:1123px;padding:36px 36px 48px;box-sizing:border-box;overflow:hidden;background:#fff;color:#111;font-size:13px;line-height:1.45';
-        pg.innerHTML = `<div class="in">${first ? d.head : ''}<table class="rt"><thead>${d.thead}</thead><tbody></tbody></table><div class="ft"></div></div>`;
-        host.appendChild(pg); pages.push(pg); return pg;
-      };
-      let pg = newPage(true), idx = 0;
-      while (true) {
-        const tb = pg.querySelector('tbody'); let added = 0;
-        while (idx < d.rows.length) {
-          tb.insertAdjacentHTML('beforeend', d.rows[idx]);
-          if (over(pg) && added > 0) { tb.lastElementChild.remove(); break; }
-          idx++; added++;
-        }
-        if (idx >= d.rows.length) break;
-        pg = newPage(false);
-      }
-      pg.querySelector('.ft').innerHTML = d.foot;
-      if (over(pg)) {
-        pg.querySelector('.ft').innerHTML = '';
-        const last = newPage(false); last.querySelector('table').remove(); last.querySelector('.ft').innerHTML = d.foot;
-      }
-      pages.forEach((p, i) => p.insertAdjacentHTML('beforeend', `<div style="position:absolute;bottom:16px;right:36px;font-size:11px;color:#666">পেজ ${i + 1}/${pages.length}</div>`));
-      const {jsPDF} = window.jspdf, doc = new jsPDF({unit: 'mm', format: 'a4'});
-      for (let i = 0; i < pages.length; i++) {
-        say(`পেজ ${i + 1}/${pages.length} তৈরি হচ্ছে…`);
-        const cv = await window.html2canvas(pages[i], {scale: 2, backgroundColor: '#ffffff'});
-        if (i) doc.addPage();
-        doc.addImage(cv.toDataURL('image/jpeg', 0.85), 'JPEG', 0, 0, 210, 297);
-      }
-      doc.save(`${kind === 'debt' ? 'dena-pawna' : 'log'}_${START}_to_${S.end}.pdf`);
-      say('PDF ডাউনলোড শুরু হয়েছে। ফোনের Downloads ফোল্ডারে দেখুন।');
-    } catch (e) { say('PDF তৈরি করা যায়নি: ' + (e && e.message ? e.message : e)); }
-    finally { if (host) host.remove(); }
-  };
-
-  const receiptView = v => {
-    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}<br>অন্য সময়কালের রিসিট চাইলে ওপরের ড্রপডাউন থেকে সময়কাল বেছে নিন।</div>
-    <div class="f"><button class="p" id="r1">দেনা পাওনা</button><button class="p" id="r2">লগ</button></div>
-    <div class="mu">বোতাম চাপলে PDF তৈরি হয়ে ডাউনলোড হবে। শুধু ওনার এটা করতে পারেন।</div>
-    <div id="rmsg" class="mu" style="margin-top:8px"></div></div>`;
-    $('#r1').onclick = () => makePdf('debt');
-    $('#r2').onclick = () => makePdf('log');
-  };
-
-  const _upd = updRole;
-  updRole = function () {
-    _upd();
-    if (isOwner && !document.querySelector('#tabs [data-t="rcpt"]')) {
-      const b = document.createElement('button'); b.dataset.t = 'rcpt'; b.textContent = 'রিসিট';
-      const mg = document.querySelector('#tabs [data-t="mgr"]');
-      if (mg) mg.before(b); else $('#tabs').append(b);
-    }
-  };
-  const _render = render;
-  render = function () {
-    if (tab === 'rcpt') {
-      if (!isOwner) tab = 'sum';
-      else if (authReady && user && user.emailVerified && loaded) {
-        document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
-        return receiptView($('#view'));
-      }
-    }
-    _render();
-  };
-  updRole();
-}
 </script>
 </body>
 </html>
