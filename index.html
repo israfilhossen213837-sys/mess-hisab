@@ -450,6 +450,138 @@ updRole(); render();
   watchLogs = function () { if (canWrite) _wl(); };
   updRole();
 }
+  /* ===== রিসিট ট্যাব (শুধু ওনার) ===== */
+{
+  const loadLib = (url, ok) => new Promise((res, rej) => {
+    if (ok()) return res();
+    const s = document.createElement('script'); s.src = url; s.onload = res;
+    s.onerror = () => rej(new Error('লাইব্রেরি লোড হয়নি, ইন্টারনেট চেক করুন'));
+    document.head.appendChild(s);
+  });
+  const CSS = `<style>
+#pdfhost .rt{width:100%;border-collapse:collapse}
+#pdfhost .rt th,#pdfhost .rt td{border:1px solid #999;padding:4px 6px;font-size:13px;text-align:left;white-space:normal;vertical-align:top;color:#111;background:#fff}
+#pdfhost .rt th{background:#e9ecef}
+#pdfhost .rt td.sec{background:#dcefe4;font-weight:700}
+#pdfhost h2{margin:0 0 4px;font-size:20px}
+#pdfhost .sm{font-size:13px;color:#333;margin:2px 0}
+</style>`;
+
+  const debtData = () => {
+    const k = calc(), pos = k.rows.filter(r => r.bal > 0.005), neg = k.rows.filter(r => r.bal < -0.005), zero = k.rows.filter(r => Math.abs(r.bal) <= 0.005);
+    const sp = pos.reduce((a, r) => a + r.bal, 0), sn = neg.reduce((a, r) => a - r.bal, 0), td = k.rows.reduce((a, r) => a + r.dep, 0);
+    const R = r => `<tr><td>${esc(r.name)}</td><td>${num(r.meal)}</td><td>${num(r.cost)}</td><td>${num(r.dep)}</td><td><b>${num(Math.abs(r.bal))}</b></td></tr>`;
+    const sec = t => `<tr><td class="sec" colspan="5">${t}</td></tr>`;
+    const tot = (t, v) => `<tr><td colspan="4"><b>${t}</b></td><td><b>${num(v)}</b></td></tr>`;
+    const none = '<tr><td colspan="5">কেউ নেই</td></tr>';
+    const rows = [sec('ফেরত দিতে হবে (যাদের জমা বেশি)'), ...(pos.length ? pos.map(R) : [none]), tot('মোট ফেরত', sp),
+      sec('পাওনা (যাদের কাছ থেকে নিতে হবে)'), ...(neg.length ? neg.map(R) : [none]), tot('মোট পাওনা', sn)];
+    if (zero.length) rows.push(sec('হিসাব মিটে গেছে'), `<tr><td colspan="5">${zero.map(r => esc(r.name)).join(', ')}</td></tr>`);
+    const head = `<h2>দেনা-পাওনার হিসাব</h2><div class="sm">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}</div>
+      <div class="sm">মোট মিল: <b>${num(k.tm)}</b> · মোট বাজার: <b>৳${num(k.tb)}</b> · মিল রেট: <b>৳${num(k.rate)}</b> · মোট জমা: <b>৳${num(td)}</b></div>
+      <div class="sm" style="margin-bottom:10px">ম্যানেজারের হাতে থাকার কথা (মোট জমা − মোট বাজার): <b>৳${num(td - k.tb)}</b></div>`;
+    const thead = '<tr><th>নাম</th><th>মিল</th><th>খরচ (৳)</th><th>জমা (৳)</th><th>টাকা (৳)</th></tr>';
+    const foot = `<div class="sm" style="margin-top:12px">রিপোর্ট তৈরির তারিখ: ${fmtD(today())}</div>`;
+    return {head, thead, rows, foot};
+  };
+
+  const logData = async () => {
+    const snap = await getDocs(query(collection(fs, 'logs'), where('m', '==', pid)));
+    const ms = x => x.t ? x.t.toMillis() : 9e15;
+    const L = snap.docs.map(d => d.data()).sort((a, b) => ms(a) - ms(b));
+    if (!L.length) return null;
+    const fm = x => x.t ? x.t.toDate().toLocaleString('en-GB', {day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'}) : '-';
+    const rows = L.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(fm(x))}</td><td>${esc(x.by || '?')}</td><td>${esc(x.act || '')}</td></tr>`);
+    const head = `<h2>পরিবর্তনের লগ</h2><div class="sm">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}</div><div class="sm" style="margin-bottom:10px">মোট এন্ট্রি: <b>${L.length}</b>টি</div>`;
+    const thead = '<tr><th style="width:40px">ক্রম</th><th style="width:130px">সময়</th><th style="width:110px">কে</th><th>কী বদলেছে</th></tr>';
+    const foot = `<div class="sm" style="margin-top:12px">রিপোর্ট তৈরির তারিখ: ${fmtD(today())}</div>`;
+    return {head, thead, rows, foot};
+  };
+
+  const makePdf = async kind => {
+    const msg = $('#rmsg'), say = t => { if (msg) msg.textContent = t; };
+    if (!isOwner) return alert('শুধু ওনার এটা করতে পারেন');
+    let host;
+    try {
+      say('তৈরি হচ্ছে… একটু অপেক্ষা করুন');
+      await loadLib('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', () => window.html2canvas);
+      await loadLib('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js', () => window.jspdf);
+      const d = kind === 'debt' ? debtData() : await logData();
+      if (!d) { say('এই সময়কালে কোনো লগ নেই।'); return; }
+      host = document.createElement('div');
+      host.id = 'pdfhost';
+      host.style.cssText = 'position:absolute;left:-10000px;top:0;width:794px;background:#fff;color:#111;font-family:"Hind Siliguri","Noto Sans Bengali",system-ui,sans-serif';
+      host.innerHTML = CSS;
+      document.body.appendChild(host);
+      const MAXH = 1039, pages = [];
+      const over = p => p.firstElementChild.offsetHeight > MAXH;
+      const newPage = first => {
+        const pg = document.createElement('div');
+        pg.style.cssText = 'position:relative;width:794px;height:1123px;padding:36px 36px 48px;box-sizing:border-box;overflow:hidden;background:#fff;color:#111;font-size:13px;line-height:1.45';
+        pg.innerHTML = `<div class="in">${first ? d.head : ''}<table class="rt"><thead>${d.thead}</thead><tbody></tbody></table><div class="ft"></div></div>`;
+        host.appendChild(pg); pages.push(pg); return pg;
+      };
+      let pg = newPage(true), idx = 0;
+      while (true) {
+        const tb = pg.querySelector('tbody'); let added = 0;
+        while (idx < d.rows.length) {
+          tb.insertAdjacentHTML('beforeend', d.rows[idx]);
+          if (over(pg) && added > 0) { tb.lastElementChild.remove(); break; }
+          idx++; added++;
+        }
+        if (idx >= d.rows.length) break;
+        pg = newPage(false);
+      }
+      pg.querySelector('.ft').innerHTML = d.foot;
+      if (over(pg)) {
+        pg.querySelector('.ft').innerHTML = '';
+        const last = newPage(false); last.querySelector('table').remove(); last.querySelector('.ft').innerHTML = d.foot;
+      }
+      pages.forEach((p, i) => p.insertAdjacentHTML('beforeend', `<div style="position:absolute;bottom:16px;right:36px;font-size:11px;color:#666">পেজ ${i + 1}/${pages.length}</div>`));
+      const {jsPDF} = window.jspdf, doc = new jsPDF({unit: 'mm', format: 'a4'});
+      for (let i = 0; i < pages.length; i++) {
+        say(`পেজ ${i + 1}/${pages.length} তৈরি হচ্ছে…`);
+        const cv = await window.html2canvas(pages[i], {scale: 2, backgroundColor: '#ffffff'});
+        if (i) doc.addPage();
+        doc.addImage(cv.toDataURL('image/jpeg', 0.85), 'JPEG', 0, 0, 210, 297);
+      }
+      doc.save(`${kind === 'debt' ? 'dena-pawna' : 'log'}_${START}_to_${S.end}.pdf`);
+      say('PDF ডাউনলোড শুরু হয়েছে। ফোনের Downloads ফোল্ডারে দেখুন।');
+    } catch (e) { say('PDF তৈরি করা যায়নি: ' + (e && e.message ? e.message : e)); }
+    finally { if (host) host.remove(); }
+  };
+
+  const receiptView = v => {
+    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}<br>অন্য সময়কালের রিসিট চাইলে ওপরের ড্রপডাউন থেকে সময়কাল বেছে নিন।</div>
+    <div class="f"><button class="p" id="r1">দেনা পাওনা</button><button class="p" id="r2">লগ</button></div>
+    <div class="mu">বোতাম চাপলে PDF তৈরি হয়ে ডাউনলোড হবে। শুধু ওনার এটা করতে পারেন।</div>
+    <div id="rmsg" class="mu" style="margin-top:8px"></div></div>`;
+    $('#r1').onclick = () => makePdf('debt');
+    $('#r2').onclick = () => makePdf('log');
+  };
+
+  const _upd = updRole;
+  updRole = function () {
+    _upd();
+    if (isOwner && !document.querySelector('#tabs [data-t="rcpt"]')) {
+      const b = document.createElement('button'); b.dataset.t = 'rcpt'; b.textContent = 'রিসিট';
+      const mg = document.querySelector('#tabs [data-t="mgr"]');
+      if (mg) mg.before(b); else $('#tabs').append(b);
+    }
+  };
+  const _render = render;
+  render = function () {
+    if (tab === 'rcpt') {
+      if (!isOwner) tab = 'sum';
+      else if (authReady && user && user.emailVerified && loaded) {
+        document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
+        return receiptView($('#view'));
+      }
+    }
+    _render();
+  };
+  updRole();
+}
 </script>
 </body>
 </html>
