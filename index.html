@@ -29,6 +29,9 @@ button.x{background:none;border:0;color:var(--bad);font:inherit;padding:0 2px}
 th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-space:nowrap}th:first-child,td:first-child{text-align:left}
 .et th,.et td{text-align:center;padding:5px 3px}
 .et input{width:100%;min-width:48px;padding:6px 2px;text-align:center}
+.fdt th,.fdt td{text-align:center;padding:5px 3px;white-space:normal;vertical-align:top}
+.fdt td:first-child{white-space:nowrap}
+.fdt input{width:100%;min-width:105px;padding:6px 4px}
 .dp td:nth-child(2){white-space:normal;text-align:left}
 .lg{padding:8px 0;border-bottom:1px solid var(--ln);font-size:14px}.lg:last-child{border:0}
 .pos{color:var(--ac)}.neg{color:var(--bad)}.mu{color:var(--mu);font-size:13px}
@@ -37,7 +40,7 @@ th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-s
 <body>
 <div class="w">
   <div class="top"><h1>🍚 মেসের মিল হিসাব</h1></div>
-  <div class="c" style="padding:10px">
+  <div class="c" id="pc" style="padding:10px">
     <select id="per" style="width:100%;margin-bottom:8px"></select>
     <div class="f" style="margin:0">
       <label class="mu">শুরু<br><input type="date" id="st" style="width:100%"></label>
@@ -52,7 +55,7 @@ th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-s
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendEmailVerification,signOut,sendPasswordResetEmail} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,onSnapshot,getDocs,collection,query,orderBy,serverTimestamp,writeBatch} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,doc,onSnapshot,getDocs,collection,query,orderBy,where,serverTimestamp,writeBatch} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const OWNER = "israfilhossen213837@gmail.com";
 const firebaseConfig = {
@@ -73,6 +76,7 @@ const ymd = d => `${d.getFullYear()}-${P2(d.getMonth() + 1)}-${P2(d.getDate())}`
 const parseD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const today = () => ymd(new Date());
 const fmtD = s => { const [y, m, d] = s.split('-'); return `${d}/${m}/${y}`; };
+const pl = m => { if (!m || m[0] === '_') return ''; const st = m.length === 7 ? m + '-01' : m; return /^\d{4}-\d{2}-\d{2}$/.test(st) ? fmtD(st) : ''; };
 const defEnd = st => {
   const d = parseD(st), y = d.getFullYear(), m = d.getMonth(), last = new Date(y, m + 2, 0).getDate();
   const nx = new Date(y, m + 1, Math.min(d.getDate(), last)); nx.setDate(nx.getDate() - 1); return ymd(nx);
@@ -86,10 +90,11 @@ const dateList = (a, b) => {
 // মিলের মান: আগের ডেটায় সংখ্যা (দুপুর ধরা হবে), নতুন ডেটায় {l: দুপুর, n: রাত}
 const mealObj = x => typeof x === 'number' ? {l: x} : (x && typeof x === 'object' ? x : {});
 const mealTot = x => { const o = mealObj(x); return (o.l || 0) + (o.n || 0); };
-const TABS = [['sum','সারাংশ'],['meal','মিল'],['bazar','বাজার'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ']];
-let tab = 'sum', S = {members:[],meals:{},bazar:[],deposits:[],eggs:{},end:''}, ref, unsubM, unsubG, loaded = false, day = '';
+const TABS = [['sum','সারাংশ'],['meal','মিল'],['food','খাবার'],['bazar','বাজার'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ']];
+const EMPTY = () => ({members:[],meals:{},bazar:[],deposits:[],eggs:{},food:{},end:''});
+let tab = 'sum', S = EMPTY(), ref, unsubM = null, unsubG = null, unsubL = null, loaded = false, day = '';
 let START = '', pid = '', PERIODS = [];
-let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [];
+let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [], authReady = false, started = false;
 const dflt = () => { const t = today(); return (t >= START && t <= S.end) ? t : START; };
 
 $('#st').onchange = () => subPeriod();
@@ -100,37 +105,57 @@ $('#en').onchange = () => {
   if (!v || v < START) { alert('শেষ তারিখ শুরুর তারিখের আগে হতে পারবে না'); $('#en').value = S.end; return; }
   const old = S.end; S.end = v; save(`সময়কাল শেষ তারিখ | ${fmtD(old)} → ${fmtD(v)}`);
 };
-$('#tabs').onclick = e => { const t = e.target.dataset.t; if (t) { tab = t; render(); } };
+$('#tabs').onclick = e => { const t = e.target.dataset.t; if (t) { tab = t; if (t === 'log') watchLogs(); render(); } };
 $('#authbtn').onclick = async () => { if (user) { await signOut(auth); } else { tab = 'login'; render(); } };
 
 function updRole() {
   const e = (user?.email || '').toLowerCase(), ok = !!user && user.emailVerified;
   isOwner = ok && e === OWNER.toLowerCase();
   canWrite = isOwner || (ok && mgrs.includes(e));
-  $('#role').textContent = !user ? 'শুধু দেখার মোড'
-    : !user.emailVerified ? 'ইমেইল যাচাই বাকি (ইমেইলের লিংকে ক্লিক করে পেজ রিফ্রেশ করুন)'
-    : isOwner ? 'ওনার' : canWrite ? 'ম্যানেজার' : 'শুধু দেখার অনুমতি';
+  $('#role').textContent = !user ? 'ডেটা দেখতে লগইন করুন'
+    : !user.emailVerified ? 'ইমেইল যাচাই বাকি'
+    : isOwner ? 'ওনার' : canWrite ? 'ম্যানেজার' : 'সদস্য (শুধু দেখতে পারবেন)';
   $('#authbtn').textContent = user ? 'লগআউট' : 'লগইন';
   $('#en').disabled = !canWrite;
+  $('#pc').style.display = ok ? '' : 'none';
+  $('#tabs').style.display = ok ? '' : 'none';
   const t = TABS.concat(isOwner ? [['mgr','ম্যানেজার']] : []);
   $('#tabs').innerHTML = t.map(x => `<button data-t="${x[0]}">${x[1]}</button>`).join('');
 }
 function watchMgr() {
-  if (unsubG) unsubG(); mgrs = [];
+  if (unsubG) { unsubG(); unsubG = null; } mgrs = [];
   if (user && user.emailVerified)
     unsubG = onSnapshot(doc(fs, 'config', 'managers'),
       s => { mgrs = s.exists() ? (s.data().emails || []) : []; updRole(); render(); },
       () => { mgrs = []; updRole(); render(); });
 }
+function watchLogs() {
+  if (unsubL || !(user && user.emailVerified)) return;
+  unsubL = onSnapshot(query(collection(fs, 'logs'), orderBy('t', 'desc')),
+    s => { LOGS = s.docs.map(d => d.data()); if (tab === 'log') render(); },
+    () => { LOGS = []; });
+}
+async function startData() {
+  if (started) return; started = true;
+  await loadPeriods();
+  const t = today(), cur = PERIODS.find(p => p.st <= t) || PERIODS[0];
+  if (!$('#st').value) $('#st').value = cur ? cur.st : t.slice(0, 7) + '-01';
+  subPeriod();
+}
+function stopData() {
+  started = false; loaded = false;
+  if (unsubM) { unsubM(); unsubM = null; }
+  if (unsubL) { unsubL(); unsubL = null; }
+  PERIODS = []; LOGS = []; S = EMPTY();
+}
 onAuthStateChanged(auth, async u => {
   if (u && !u.emailVerified) { try { await u.reload(); await u.getIdToken(true); } catch (e) {} }
-  user = u; if (tab === 'login' && u) tab = 'sum'; watchMgr(); updRole(); render();
+  user = u; authReady = true;
+  watchMgr(); updRole();
+  if (u && u.emailVerified) { if (tab === 'login') tab = 'sum'; startData(); }
+  else { stopData(); tab = 'login'; }
+  render();
 });
-
-// লগ: কোনো সীমা নেই, সব পরিবর্তন থাকবে
-onSnapshot(query(collection(fs, 'logs'), orderBy('t', 'desc')),
-  s => { LOGS = s.docs.map(d => d.data()); if (tab === 'log') render(); },
-  () => { LOGS = []; });
 
 async function loadPeriods() {
   try {
@@ -153,22 +178,24 @@ function upPer() {
 }
 
 function subPeriod() {
+  if (!(user && user.emailVerified)) return;
   START = $('#st').value; if (!START) return;
   pid = START.endsWith('-01') ? START.slice(0, 7) : START;
   if (unsubM) unsubM(); loaded = false; day = '';
   ref = doc(fs, 'months', pid);
   unsubM = onSnapshot(ref, s => {
     const d = s.exists() ? s.data() : {};
-    S = {members: d.members || [], meals: d.meals || {}, bazar: d.bazar || [], deposits: d.deposits || [], eggs: d.eggs || {}, end: d.end || defEnd(START)};
+    S = {members: d.members || [], meals: d.meals || {}, bazar: d.bazar || [], deposits: d.deposits || [], eggs: d.eggs || {}, food: d.food || {}, end: d.end || defEnd(START)};
     if (day < START || day > S.end) day = dflt();
     $('#en').value = S.end;
     if (s.exists()) upPer(); else renderPer();
     loaded = true;
-    const a = document.activeElement, typing = a && a.classList && a.classList.contains('eg');
-    if (typing && tab === 'egg') recalcEgg();
-    else if (typing && tab === 'meal') recalcMeal();
+    const a = document.activeElement, cl = a && a.classList;
+    if (cl && cl.contains('eg') && tab === 'egg') recalcEgg();
+    else if (cl && cl.contains('eg') && tab === 'meal') recalcMeal();
+    else if (cl && cl.contains('fd') && tab === 'food') { /* লেখার সময় পেজ নতুন করে আঁকা হবে না */ }
     else render();
-  }, () => { $('#view').innerHTML = '<div class="c mu">ডেটা পড়া যায়নি (Firebase সেটআপ চেক করুন)।</div>'; });
+  }, () => { $('#view').innerHTML = '<div class="c mu">ডেটা পড়া যায়নি (লগইন বা Firebase সেটআপ চেক করুন)।</div>'; });
 }
 function logEntry(act) {
   return {t: serverTimestamp(), by: (user?.email || '').toLowerCase().split('@')[0], act, m: pid};
@@ -180,6 +207,19 @@ async function save(act) {
     b.set(doc(collection(fs, 'logs')), logEntry(act));
     await b.commit();
   } catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
+}
+async function delLogs() {
+  try {
+    const snap = await getDocs(query(collection(fs, 'logs'), where('m', '==', pid)));
+    const ds = snap.docs;
+    for (let i = 0; i < ds.length; i += 400) {
+      const b = writeBatch(fs); ds.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit();
+    }
+    const b2 = writeBatch(fs);
+    b2.set(doc(collection(fs, 'logs')), {...logEntry(`লগ মুছেছে | সময়কাল ${fmtD(START)} – ${fmtD(S.end)} (${ds.length}টি এন্ট্রি)`), m: '_ওনার'});
+    await b2.commit();
+    alert(`${ds.length}টি লগ মুছে ফেলা হয়েছে`);
+  } catch (e) { alert('লগ মুছতে পারেনি: ' + (e.code || '')); }
 }
 const nm = id => (S.members.find(m => m.id === id) || {name:'?'}).name;
 const opts = () => S.members.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
@@ -223,7 +263,8 @@ function recalcEgg() {
 function render() {
   const v = $('#view');
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
-  if (tab === 'login') return loginView(v);
+  if (!authReady) { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
+  if (!user || !user.emailVerified) return loginView(v);
   if (!loaded) { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
   const dis = canWrite ? '' : 'disabled', rng = `min="${START}" max="${S.end}"`;
 
@@ -253,6 +294,22 @@ function render() {
       if (!Object.keys(d).length) delete S.meals[day];
       recalcMeal();
       save(`মিল | ${day} | ${nm(id)} ${k === 'l' ? 'দুপুর' : 'রাত'}: ${old} → ${e[k] || 0}`);
+    });
+
+  } else if (tab === 'food') {
+    const cell = (ds, k) => {
+      const t = (S.food[ds] || {})[k] || '';
+      return canWrite ? `<input type="text" class="fd" data-d="${ds}" data-k="${k}" value="${esc(t)}" placeholder="-">` : (esc(t) || '<span class="mu">-</span>');
+    };
+    v.innerHTML = `<div class="c sc"><table class="fdt"><tr><th>তারিখ</th><th>সকাল</th><th>দুপুর</th><th>রাত</th></tr>
+    ${dateList(START, S.end).map(ds => `<tr><td>${ds.slice(8)}/${ds.slice(5, 7)}</td><td>${cell(ds, 'b')}</td><td>${cell(ds, 'l')}</td><td>${cell(ds, 'n')}</td></tr>`).join('')}</table>
+    <div class="mu" style="margin-top:8px">ম্যানেজার এখানে প্রতিদিনের খাবারের তালিকা লিখবেন, সবাই দেখতে পারবে।${canWrite ? '' : ' লিখতে ম্যানেজার হিসেবে লগইন করুন।'}</div></div>`;
+    v.querySelectorAll('.fd').forEach(i => i.onchange = () => {
+      const d = i.dataset.d, k = i.dataset.k, val = i.value.trim();
+      const f = S.food[d] = S.food[d] || {}, old = f[k] || '';
+      if (val) f[k] = val; else delete f[k];
+      if (!Object.keys(f).length) delete S.food[d];
+      save(`খাবার | ${d} | ${{b:'সকাল', l:'দুপুর', n:'রাত'}[k]}: ${old || '-'} → ${val || '-'}`);
     });
 
   } else if (tab === 'bazar' || tab === 'dep') {
@@ -322,8 +379,14 @@ function render() {
 
   } else if (tab === 'log') {
     const fmt = x => x.t ? x.t.toDate().toLocaleString('bn-BD', {year:'numeric', day:'numeric', month:'short', hour:'numeric', minute:'2-digit'}) : 'এইমাত্র';
-    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:6px">সব পরিবর্তন (মোট ${LOGS.length}টি)। এই লগ কেউ বদলাতে বা মুছতে পারে না।</div>
-    ${LOGS.map(x => `<div class="lg"><b>${esc(x.by || '?')}</b> <span class="mu">${esc(fmt(x))}</span><br>${esc(x.act || '')}</div>`).join('') || '<div class="mu">এখনো কোনো পরিবর্তন নেই</div>'}</div>`;
+    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:6px">সব পরিবর্তন (মোট ${LOGS.length}টি)। ম্যানেজাররা লগ বদলাতে বা মুছতে পারেন না, শুধু ওনার সময়কাল শেষে মুছতে পারেন।</div>
+    ${isOwner ? `<div style="margin-bottom:8px"><button class="s" id="dl" style="color:var(--bad)">এই সময়কালের লগ মুছুন (${fmtD(START)} – ${fmtD(S.end)})</button></div>` : ''}
+    ${LOGS.map(x => `<div class="lg"><b>${esc(x.by || '?')}</b> <span class="mu">${esc(fmt(x))}${pl(x.m) ? ' · সময়কাল ' + pl(x.m) : ''}</span><br>${esc(x.act || '')}</div>`).join('') || '<div class="mu">এখনো কোনো পরিবর্তন নেই</div>'}</div>`;
+    const dl = $('#dl');
+    if (dl) dl.onclick = async () => {
+      if (!confirm(`${fmtD(START)} – ${fmtD(S.end)} সময়কালের সব লগ মুছে যাবে। আর ফেরত আনা যাবে না। মুছবেন?`)) return;
+      await delLogs();
+    };
 
   } else if (tab === 'mgr' && isOwner) {
     v.innerHTML = `<div class="c"><div class="f"><input id="me" type="email" placeholder="নতুন ম্যানেজারের ইমেইল"></div><button class="p" id="mad">ম্যানেজার যোগ</button>
@@ -344,11 +407,18 @@ function render() {
 
 function loginView(v) {
   if (user && !user.emailVerified) {
-    v.innerHTML = `<div class="c">আপনার ইমেইলে (${esc(user.email)}) যাচাই লিংক পাঠানো হয়েছে। লিংকে ক্লিক করে নিচের বোতাম চাপুন।<br><br><button class="p" id="chk">যাচাই করেছি</button></div>`;
-    $('#chk').onclick = async () => { await user.reload(); await user.getIdToken(true); user = auth.currentUser; tab = 'sum'; watchMgr(); updRole(); render(); };
+    v.innerHTML = `<div class="c">আপনার ইমেইলে (${esc(user.email)}) যাচাই লিংক পাঠানো হয়েছে। লিংকে ক্লিক করে নিচের বোতাম চাপুন। ইমেইল না পেলে স্প্যাম ফোল্ডার দেখুন।<br><br><button class="p" id="chk">যাচাই করেছি</button> <button class="s" id="rs">আবার পাঠান</button></div>`;
+    $('#chk').onclick = async () => {
+      try { await user.reload(); await user.getIdToken(true); } catch (e) {}
+      user = auth.currentUser;
+      if (user && user.emailVerified) { tab = 'sum'; watchMgr(); updRole(); startData(); render(); }
+      else alert('এখনো যাচাই হয়নি। ইমেইলের লিংকে ক্লিক করেছেন?');
+    };
+    $('#rs').onclick = () => sendEmailVerification(user).then(() => alert('যাচাইয়ের ইমেইল আবার পাঠানো হয়েছে')).catch(e => alert('পাঠানো যায়নি: ' + e.code));
     return;
   }
-  v.innerHTML = `<div class="c"><div class="f"><input id="le" type="email" placeholder="ইমেইল"><input id="lp" type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)"></div>
+  v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">হিসাব দেখতে লগইন করতে হবে। অ্যাকাউন্ট না থাকলে "নতুন অ্যাকাউন্ট" চাপুন।</div>
+  <div class="f"><input id="le" type="email" placeholder="ইমেইল"><input id="lp" type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)"></div>
   <button class="p" id="li">লগইন</button> <button class="s" id="su">নতুন অ্যাকাউন্ট</button> <button class="x" id="fp">পাসওয়ার্ড ভুলে গেছেন?</button></div>`;
   const cred = () => [$('#le').value.trim(), $('#lp').value];
   $('#li').onclick = () => signInWithEmailAndPassword(auth, ...cred()).catch(e => alert('লগইন হয়নি: ' + e.code));
@@ -359,13 +429,7 @@ function loginView(v) {
   $('#fp').onclick = () => { const e = $('#le').value.trim(); if (e) sendPasswordResetEmail(auth, e).then(() => alert('রিসেট ইমেইল পাঠানো হয়েছে')); else alert('আগে ইমেইল লিখুন'); };
 }
 
-(async () => {
-  updRole();
-  await loadPeriods();
-  const t = today(), cur = PERIODS.find(p => p.st <= t) || PERIODS[0];
-  $('#st').value = cur ? cur.st : t.slice(0, 7) + '-01';
-  subPeriod();
-})();
+updRole(); render();
 </script>
 </body>
 </html>
