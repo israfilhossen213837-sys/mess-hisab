@@ -440,6 +440,16 @@ updRole(); render();
     alert(`${ds.length}টি লগ মুছে ফেলা হয়েছে`);
   } catch (e) { alert('লগ মুছতে পারেনি: ' + (e.code || '')); }
 };
+  {
+  const _upd = updRole;
+  updRole = function () {
+    _upd();
+    if (!canWrite) { const b = document.querySelector('#tabs [data-t="log"]'); if (b) b.remove(); }
+  };
+  const _wl = watchLogs;
+  watchLogs = function () { if (canWrite) _wl(); };
+  updRole();
+}
 </script>
 </body>
 </html>
