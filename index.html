@@ -457,7 +457,7 @@ function render() {
     v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">আজকের তারিখ: ${fmtD(td)}। টিক = মিল চালু, টিক তুললে মিল বন্ধ।${canWrite ? '' : ' বদলাতে ম্যানেজার হিসেবে লগইন করুন।'}</div>
     <div class="sc"><table class="et"><tr><th>নাম</th>${Object.keys(SLOT).map(k => `<th>${SLOT[k]}</th>`).join('')}</tr>
     ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td>${Object.keys(SLOT).map(k => `<td><input type="checkbox" class="tk" data-id="${esc(m.id)}" data-k="${k}" ${isOn(m.id, k) ? 'checked' : ''} ${dis} style="width:20px;height:20px"></td>`).join('')}</tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
-    <tr><td><b>মোট চালু (জন)</b></td>${Object.keys(SLOT).map(k => `<td><b>${cnt(k)}</b></td>`).join('')}</tr></table></div></div>`;
+    <tr><td><b>মোট চালু (জন)</b></td><td><b id="cnt-b">${cnt('b')}</b></td><td><b id="cnt-l">${cnt('l')}</b></td><td><b id="cnt-n">${cnt('n')}</b></td></tr></table></div></div>`;
     v.querySelectorAll('.tk').forEach(i => i.onchange = () => {
       const id = i.dataset.id, k = i.dataset.k;
       const od = S.off = S.off || {};
@@ -467,6 +467,7 @@ function render() {
       if (Object.keys(o).length) dd[id] = o; else delete dd[id];
       if (!Object.keys(dd).length) delete od[td];
       save(`আজকের মিল | ${fmtD(td)} | ${nm(id)} ${SLOT[k]}: ${i.checked ? 'চালু' : 'বন্ধ'}`);
+      ['b', 'l', 'n'].forEach(kk => { const c = $(`#cnt-${kk}`); if (c) c.textContent = cnt(kk); });
     });
 
   } else if (tab === 'food') {
