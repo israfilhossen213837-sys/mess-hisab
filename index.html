@@ -71,6 +71,7 @@ const JSPDF = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.
 
 const app = initializeApp(firebaseConfig), auth = getAuth(app), fs = getFirestore(app);
 const curRef = doc(fs, 'config', 'current');
+const offRef = doc(fs, 'config', 'mealOff');
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = v => Math.round(v * 100) / 100;
@@ -99,11 +100,11 @@ const loadLib = (url, ok) => new Promise((res, rej) => {
   s.onerror = () => rej(new Error('লাইব্রেরি লোড হয়নি, ইন্টারনেট চেক করুন'));
   document.head.appendChild(s);
 });
-const EMPTY = () => ({members:[], meals:{}, bazar:[], deposits:[], eggs:{}, food:{}, blist:{}, off:{}, end:''});
+const EMPTY = () => ({members:[], meals:{}, bazar:[], deposits:[], eggs:{}, food:{}, blist:{}, end:''});
 const SLOT = {b:'সকাল', l:'দুপুর', n:'রাত'};
 
-let tab = 'sum', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, loaded = false, started = false;
-let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [];
+let tab = 'sum', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
+let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [], OFF = {};
 let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [], authReady = false;
 const dflt = () => { const t = today(); return (t >= START && t <= S.end) ? t : START; };
 
@@ -122,7 +123,7 @@ $('#en').onchange = () => {
   if (!v || v < START) { alert('শেষ তারিখ শুরুর তারিখের আগে হতে পারবে না'); $('#en').value = S.end; return; }
   const old = S.end; S.end = v; save(`সময়কাল শেষ তারিখ | ${fmtD(old)} → ${fmtD(v)}`);
 };
-$('#tabs').onclick = e => { const t = e.target.dataset.t; if (t) { tab = t; render(); } };
+$('#tabs').onclick = e => { const t = e.target.dataset.t; if (t) { tab = t; if (t === 'log') watchLogs(); render(); } };
 $('#authbtn').onclick = async () => { if (user) { await signOut(auth); } else { tab = 'login'; render(); } };
 
 function updRole() {
@@ -149,6 +150,13 @@ function watchMgr() {
     unsubG = onSnapshot(doc(fs, 'config', 'managers'),
       s => { mgrs = s.exists() ? (s.data().emails || []) : []; updRole(); render(); },
       () => { mgrs = []; updRole(); render(); });
+}
+function watchOff() {
+  if (unsubO) { unsubO(); unsubO = null; }
+  if (!(user && user.emailVerified)) return;
+  unsubO = onSnapshot(offRef,
+    s => { OFF = s.exists() ? (s.data().off || {}) : {}; if (tab === 'today') render(); },
+    () => { OFF = {}; });
 }
 function watchLogs() {
   if (unsubL || !canWrite) return;
@@ -178,6 +186,7 @@ async function startData() {
     if (!st) { const t = today(); st = (PERIODS.find(p => p.st <= t) || PERIODS[0] || {st: t.slice(0, 7) + '-01'}).st; }
     $('#st').value = st;
     subPeriod();
+    watchOff();
   } catch (e) {
     $('#view').innerHTML = `<div class="c mu">শুরু করতে সমস্যা: ${esc(e.message || e)}</div>`;
   }
@@ -186,7 +195,8 @@ function stopData() {
   started = false; loaded = false;
   if (unsubM) { unsubM(); unsubM = null; }
   if (unsubL) { unsubL(); unsubL = null; }
-  PERIODS = []; LOGS = []; S = EMPTY();
+  if (unsubO) { unsubO(); unsubO = null; }
+  PERIODS = []; LOGS = []; OFF = {}; S = EMPTY();
 }
 
 onAuthStateChanged(auth, async u => {
@@ -228,7 +238,7 @@ function subPeriod() {
     }
     const x = d || {};
     S = {members: x.members || [], meals: x.meals || {}, bazar: x.bazar || [], deposits: x.deposits || [],
-         eggs: x.eggs || {}, food: x.food || {}, blist: x.blist || {}, off: x.off || {}, end: x.end || defEnd(START)};
+         eggs: x.eggs || {}, food: x.food || {}, blist: x.blist || {}, end: x.end || defEnd(START)};
     if (day < START || day > S.end) day = dflt();
     $('#en').value = S.end;
     if (d) upPer(); else renderPer();
@@ -250,6 +260,14 @@ async function save(act) {
   try {
     const b = writeBatch(fs);
     b.set(ref, JSON.parse(JSON.stringify(S)));
+    if (act) b.set(doc(collection(fs, 'logs')), logEntry(act));
+    await b.commit();
+  } catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
+}
+async function saveOff(act) {
+  try {
+    const b = writeBatch(fs);
+    b.set(offRef, {off: OFF});
     if (act) b.set(doc(collection(fs, 'logs')), logEntry(act));
     await b.commit();
   } catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
@@ -451,22 +469,18 @@ function render() {
     });
 
   } else if (tab === 'today') {
-    const td = today(), offD = (S.off && S.off[td]) || {};
-    const isOn = (id, k) => !(offD[id] && offD[id][k]);
+    const isOn = (id, k) => !(OFF[id] && OFF[id][k]);
     const cnt = k => S.members.filter(m => isOn(m.id, k)).length;
-    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">আজকের তারিখ: ${fmtD(td)}। টিক = মিল চালু, টিক তুললে মিল বন্ধ।${canWrite ? '' : ' বদলাতে ম্যানেজার হিসেবে লগইন করুন।'}</div>
+    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">টিক = মিল চালু, টিক তুললে মিল বন্ধ। এই অবস্থা তারিখ ছাড়া স্থায়ী থাকে, ম্যানেজার বা ওনার না বদলানো পর্যন্ত।${canWrite ? '' : ' বদলাতে ম্যানেজার হিসেবে লগইন করুন।'}</div>
     <div class="sc"><table class="et"><tr><th>নাম</th>${Object.keys(SLOT).map(k => `<th>${SLOT[k]}</th>`).join('')}</tr>
     ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td>${Object.keys(SLOT).map(k => `<td><input type="checkbox" class="tk" data-id="${esc(m.id)}" data-k="${k}" ${isOn(m.id, k) ? 'checked' : ''} ${dis} style="width:20px;height:20px"></td>`).join('')}</tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
     <tr><td><b>মোট চালু (জন)</b></td><td><b id="cnt-b">${cnt('b')}</b></td><td><b id="cnt-l">${cnt('l')}</b></td><td><b id="cnt-n">${cnt('n')}</b></td></tr></table></div></div>`;
     v.querySelectorAll('.tk').forEach(i => i.onchange = () => {
       const id = i.dataset.id, k = i.dataset.k;
-      const od = S.off = S.off || {};
-      const dd = od[td] = od[td] || {};
-      const o = {...(dd[id] || {})};
+      const o = {...(OFF[id] || {})};
       if (i.checked) delete o[k]; else o[k] = 1;
-      if (Object.keys(o).length) dd[id] = o; else delete dd[id];
-      if (!Object.keys(dd).length) delete od[td];
-      save(`আজকের মিল | ${fmtD(td)} | ${nm(id)} ${SLOT[k]}: ${i.checked ? 'চালু' : 'বন্ধ'}`);
+      if (Object.keys(o).length) OFF[id] = o; else delete OFF[id];
+      saveOff(`আজকের মিল | ${nm(id)} ${SLOT[k]}: ${i.checked ? 'চালু' : 'বন্ধ'}`);
       ['b', 'l', 'n'].forEach(kk => { const c = $(`#cnt-${kk}`); if (c) c.textContent = cnt(kk); });
     });
 
