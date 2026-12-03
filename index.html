@@ -264,13 +264,10 @@ async function save(act) {
     await b.commit();
   } catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
 }
-async function saveOff(act) {
-  try {
-    const b = writeBatch(fs);
-    b.set(offRef, {off: OFF});
-    if (act) b.set(doc(collection(fs, 'logs')), logEntry(act));
-    await b.commit();
-  } catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
+// টিকের অবস্থা সেভ, লগে লেখা হয় না
+async function saveOff() {
+  try { await setDoc(offRef, {off: OFF}); }
+  catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
 }
 async function delLogs() {
   try {
@@ -480,7 +477,7 @@ function render() {
       const o = {...(OFF[id] || {})};
       if (i.checked) delete o[k]; else o[k] = 1;
       if (Object.keys(o).length) OFF[id] = o; else delete OFF[id];
-      saveOff(`আজকের মিল | ${nm(id)} ${SLOT[k]}: ${i.checked ? 'চালু' : 'বন্ধ'}`);
+      saveOff();
       ['b', 'l', 'n'].forEach(kk => { const c = $(`#cnt-${kk}`); if (c) c.textContent = cnt(kk); });
     });
 
