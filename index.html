@@ -244,11 +244,12 @@ function subPeriod() {
 function logEntry(act) {
   return {t: serverTimestamp(), by: (user?.email || '').toLowerCase().split('@')[0], act, m: pid};
 }
+// act = null হলে শুধু ডেটা সেভ হবে, লগ লেখা হবে না
 async function save(act) {
   try {
     const b = writeBatch(fs);
     b.set(ref, JSON.parse(JSON.stringify(S)));
-    b.set(doc(collection(fs, 'logs')), logEntry(act));
+    if (act) b.set(doc(collection(fs, 'logs')), logEntry(act));
     await b.commit();
   } catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
 }
@@ -458,10 +459,10 @@ function render() {
     <div class="mu" style="margin-top:8px">ম্যানেজার এখানে প্রতিদিনের খাবারের তালিকা লিখবেন, সবাই দেখতে পারবে।${canWrite ? '' : ' লিখতে ম্যানেজার হিসেবে লগইন করুন।'}</div></div>`;
     v.querySelectorAll('.fd').forEach(i => i.onchange = () => {
       const d = i.dataset.d, k = i.dataset.k, val = i.value.trim();
-      const f = S.food[d] = S.food[d] || {}, old = f[k] || '';
+      const f = S.food[d] = S.food[d] || {};
       if (val) f[k] = val; else delete f[k];
       if (!Object.keys(f).length) delete S.food[d];
-      save(`খাবার | ${d} | ${{b:'সকাল', l:'দুপুর', n:'রাত'}[k]}: ${old || '-'} → ${val || '-'}`);
+      save(null);
     });
 
   } else if (tab === 'bazar') {
@@ -505,7 +506,7 @@ function render() {
       $('#bsv').onclick = () => {
         const arr = cur(); S.blist = S.blist || {};
         if (arr.length) S.blist[bd] = arr; else delete S.blist[bd];
-        bDraft = null; save(`বাজার লিস্ট | ${fmtD(bd)} | ${arr.length}টি আইটেম`);
+        bDraft = null; save(null);
       };
     }
 
@@ -627,20 +628,6 @@ function loginView(v) {
 }
 
 updRole(); render();
-  {
-  const _save = save;
-  save = async function (act) {
-    if (act === null) {
-      try {
-        const b = writeBatch(fs);
-        b.set(ref, JSON.parse(JSON.stringify(S)));
-        await b.commit();
-      } catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
-      return;
-    }
-    return _save(act);
-  };
-}
 </script>
 </body>
 </html>
