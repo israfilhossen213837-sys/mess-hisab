@@ -5,16 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>মেসের মিল হিসাব</title>
 <style>
-:root{--bg:#f7f6f2;--card:#fff;--tx:#1d2420;--mu:#6b746e;--ac:#1f7a5a;--ln:#e2e0d8;--bad:#b3392f}
-@media(prefers-color-scheme:dark){:root{--bg:#141816;--card:#1d2320;--tx:#e8ece9;--mu:#98a29b;--ac:#4cc79a;--ln:#2d3531;--bad:#ff8a7d}}
+:root{--bg:#f7f6f2;--card:#fff;--tx:#1d2420;--mu:#6b746e;--ac:#1f7a5a;--ln:#e2e0d8;--bad:#b3392f;--jt:#3fb4e6}
+@media(prefers-color-scheme:dark){:root{--bg:#141816;--card:#1d2320;--tx:#e8ece9;--mu:#98a29b;--ac:#4cc79a;--ln:#2d3531;--bad:#ff8a7d;--jt:#7fd6f7}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font-family:"Hind Siliguri","Noto Sans Bengali",system-ui,sans-serif;line-height:1.5}
 .w{max-width:640px;margin:0 auto;padding:14px}
 h1{font-size:20px;margin:4px 0 10px}
 .top{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.tabs{display:flex;gap:6px;overflow-x:auto;margin:10px 0}
-.tabs button{flex:0 0 auto;padding:8px 14px;border:1px solid var(--ln);background:var(--card);color:var(--tx);border-radius:20px;font:inherit}
-.tabs button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.hd{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:4px 0 10px}
+.jt{font-size:26px;font-weight:800;color:var(--jt)}
+.tb{padding:8px 12px;border:1px solid var(--ln);background:var(--card);color:var(--tx);border-radius:20px;font:inherit}
+.tb.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.vl{margin-bottom:10px}
+.vb{display:block;width:100%;text-align:left;margin:0 0 6px;padding:12px 14px;border:1px solid var(--ln);border-radius:10px;background:var(--card);color:var(--tx);font:inherit;font-size:16px}
+.vb.on{background:var(--ac);color:#fff;border-color:var(--ac)}
 .c{background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:12px;margin-bottom:12px}
 input,select{font:inherit;padding:8px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--tx);max-width:100%}
 button.p{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:9px 14px;font:inherit}
@@ -30,6 +34,7 @@ button.mv:disabled{opacity:.3}
 .sc{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-space:nowrap}th:first-child,td:first-child{text-align:left}
 .nm{cursor:pointer;text-decoration:underline;text-decoration-style:dotted}
+.det td{white-space:normal;text-align:left;background:var(--bg)}
 .et th,.et td{text-align:center;padding:5px 3px}
 .et input{width:100%;min-width:48px;padding:6px 2px;text-align:center}
 .fdt th,.fdt td{text-align:center;padding:5px 3px;white-space:normal;vertical-align:top}
@@ -38,12 +43,11 @@ th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-s
 .dp td:nth-child(2){white-space:normal;text-align:left}
 .lg{padding:8px 0;border-bottom:1px solid var(--ln);font-size:14px}.lg:last-child{border:0}
 .pos{color:var(--ac)}.neg{color:var(--bad)}.mu{color:var(--mu);font-size:13px}
-.dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;margin-top:8px}
+.dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;margin-top:4px}
 </style>
 </head>
 <body>
 <div class="w">
-  <div class="top"><h1>🍚 মেসের মিল হিসাব</h1></div>
   <div class="c" id="pc" style="padding:10px;display:none">
     <select id="per" style="width:100%;margin-bottom:8px"></select>
     <div class="f" style="margin:0">
@@ -52,7 +56,7 @@ th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-s
     </div>
   </div>
   <div class="top"><span class="mu" id="role"></span><button class="s" id="authbtn">লগইন</button></div>
-  <div class="tabs" id="tabs" style="display:none"></div>
+  <div id="tabs"></div>
   <div id="view"><div class="c mu">লোড হচ্ছে…</div></div>
 </div>
 
@@ -96,7 +100,7 @@ const dateList = (a, b) => {
   return out;
 };
 const mealObj = x => typeof x === 'number' ? {l: x} : (x && typeof x === 'object' ? x : {});
-const mealTot = x => { const o = mealObj(x); return (o.l || 0) + (o.n || 0); };
+const mealTot = x => { const o = mealObj(x); return (o.b || 0) + (o.l || 0) + (o.n || 0); };
 const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 const loadLib = (url, ok) => new Promise((res, rej) => {
   if (ok()) return res();
@@ -107,10 +111,27 @@ const loadLib = (url, ok) => new Promise((res, rej) => {
 const EMPTY = () => ({members:[], meals:{}, bazar:[], deposits:[], eggs:{}, food:{}, blist:{}, end:''});
 const SLOT = {b:'সকাল', l:'দুপুর', n:'রাত'};
 
-let tab = 'sum', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
+let tab = 'sum', MORE = false, S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
 let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [], CNT = {}, SEL = null, EDIT = null;
 let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [], authReady = false;
 const dflt = () => { const t = today(); return (t >= START && t <= S.end) ? t : START; };
+
+/* ---------- ট্যাব ---------- */
+function paintTabs() {
+  const ok = !!user && user.emailVerified;
+  $('#tabs').style.display = '';
+  if (!ok) { $('#tabs').innerHTML = '<div class="hd"><span class="jt">জান্নাত</span></div>'; return; }
+  const others = [['meal','মিল'],['today','চলমান মিল'],['food','খাবার'],['bazar','বাজার'],['blist','বাজার লিস্ট'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য']];
+  if (canWrite) others.push(['log','লগ']);
+  if (isOwner) others.push(['rcpt','রিসিট'], ['mgr','ম্যানেজার']);
+  $('#tabs').innerHTML = `<div class="hd"><button class="tb${tab==='sum'?' on':''}" data-t="sum">সারাংশ</button><span class="jt">জান্নাত</span><button class="tb${tab!=='sum'?' on':''}" data-more="1">অন্যান্য ${MORE?'▲':'▼'}</button></div>` +
+    (MORE ? `<div class="vl">${others.map(x => `<button class="vb${tab===x[0]?' on':''}" data-t="${x[0]}">${x[1]}</button>`).join('')}</div>` : '');
+}
+$('#tabs').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.more) { MORE = !MORE; paintTabs(); return; }
+  if (b.dataset.t) { tab = b.dataset.t; MORE = false; EDIT = null; if (tab === 'log') watchLogs(); render(); }
+};
 
 /* ---------- সময়কাল ---------- */
 $('#st').onchange = async () => {
@@ -127,7 +148,6 @@ $('#en').onchange = () => {
   if (!v || v < START) { alert('শেষ তারিখ শুরুর তারিখের আগে হতে পারবে না'); $('#en').value = S.end; return; }
   const old = S.end; S.end = v; save(`সময়কাল শেষ তারিখ | ${fmtD(old)} → ${fmtD(v)}`);
 };
-$('#tabs').onclick = e => { const t = e.target.dataset.t; if (t) { tab = t; EDIT = null; if (t === 'log') watchLogs(); render(); } };
 $('#authbtn').onclick = async () => { if (user) { await signOut(auth); } else { tab = 'login'; render(); } };
 
 function updRole() {
@@ -140,11 +160,7 @@ function updRole() {
   $('#authbtn').textContent = user ? 'লগআউট' : 'লগইন';
   $('#en').disabled = !canWrite;
   $('#pc').style.display = ok ? '' : 'none';
-  $('#tabs').style.display = ok ? '' : 'none';
-  const t = [['sum','সারাংশ'],['meal','মিল'],['today','আজকের মিল'],['food','খাবার'],['bazar','বাজার'],['blist','বাজার লিস্ট'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য']];
-  if (canWrite) t.push(['log','লগ']);
-  if (isOwner) t.push(['rcpt','রিসিট'], ['mgr','ম্যানেজার']);
-  $('#tabs').innerHTML = t.map(x => `<button data-t="${x[0]}">${x[1]}</button>`).join('');
+  paintTabs();
 }
 
 function watchMgr() {
@@ -163,7 +179,6 @@ function watchOff() {
       const d = s.exists() ? s.data() : {};
       if (d.cnt) CNT = d.cnt;
       else {
-        // আগের টিক-ভিত্তিক ডেটা থেকে রূপান্তর: বন্ধ টিক = ০, বাকি সব = ১
         CNT = {}; const o = d.off || {};
         Object.keys(o).forEach(id => { CNT[id] = {}; Object.keys(o[id] || {}).forEach(k => { if (o[id][k]) CNT[id][k] = 0; }); });
       }
@@ -268,7 +283,6 @@ function subPeriod() {
 function logEntry(act) {
   return {t: serverTimestamp(), by: (user?.email || '').toLowerCase().split('@')[0], act, m: pid};
 }
-// act = null হলে শুধু ডেটা সেভ হবে, লগ লেখা হবে না
 async function save(act) {
   try {
     const b = writeBatch(fs);
@@ -277,7 +291,6 @@ async function save(act) {
     await b.commit();
   } catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
 }
-// আজকের মিলের সংখ্যা সেভ, লগে লেখা হয় না
 async function saveCnt() {
   try { await setDoc(offRef, {cnt: CNT}); }
   catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
@@ -298,7 +311,6 @@ const nm = id => (S.members.find(m => m.id === id) || {name: '?'}).name;
 const nmN = id => { const i = S.members.findIndex(m => m.id === id); return i < 0 ? '?' : `${i + 1}. ${S.members[i].name}`; };
 const opts = () => S.members.map((m, i) => `<option value="${esc(m.id)}">${i + 1}. ${esc(m.name)}</option>`).join('');
 
-// আজকের মিল: কোনো সংখ্যা না থাকলে ডিফল্ট ১ (একজন নিজে)
 const cntOf = (id, k) => {
   const v = CNT[id] && CNT[id][k];
   return typeof v === 'number' ? v : 1;
@@ -319,11 +331,11 @@ function calc() {
   });
   return {tb, tm, rate, rows};
 }
-function memDetail(id) {
+function memDetailRow(id, k) {
   const m = S.members.find(x => x.id === id); if (!m) return '';
-  const k = calc(), r = k.rows.find(x => x.id === id);
-  let lu = 0, ni = 0;
-  Object.values(S.meals).forEach(d => { const o = mealObj(d[id]); lu += o.l || 0; ni += o.n || 0; });
+  const r = k.rows.find(x => x.id === id);
+  let bb = 0, lu = 0, ni = 0;
+  Object.values(S.meals).forEach(d => { const o = mealObj(d[id]); bb += o.b || 0; lu += o.l || 0; ni += o.n || 0; });
   const deps = S.deposits.filter(x => x.id === id);
   const depHtml = deps.length ? deps.map(x => `${fmtD(x.d)} · ৳${num(x.amt)}`).join('<br>') : '<span class="mu">কোনো জমা নেই</span>';
   let bal;
@@ -331,10 +343,12 @@ function memDetail(id) {
   else if (r.bal > 0) bal = `<b class="pos">৳${num(r.bal)} ফেরত পাবেন</b>`;
   else bal = `<b class="neg">৳${num(-r.bal)} দিতে হবে</b>`;
   const i = S.members.findIndex(x => x.id === id);
-  return `<div class="c"><div class="r"><b>${i + 1}. ${esc(m.name)}</b><button class="s" id="mclose">বন্ধ করুন</button></div>
+  return `<tr class="det"><td colspan="5">
+    <div class="r" style="border:0;padding:4px 0"><b>${i + 1}. ${esc(m.name)}</b><button class="s" data-close="1">বন্ধ করুন</button></div>
     <div class="dl">
       <span class="mu">মোট জমা</span><b>৳${num(r.dep)}</b>
       <span class="mu">জমার তালিকা</span><span>${depHtml}</span>
+      <span class="mu">সকালের মিল</span><span>${num(bb)}</span>
       <span class="mu">দুপুরের মিল</span><span>${num(lu)}</span>
       <span class="mu">রাতের মিল</span><span>${num(ni)}</span>
       <span class="mu">মোট মিল</span><b>${num(r.meal)}</b>
@@ -342,7 +356,7 @@ function memDetail(id) {
       <span class="mu">মিলের খরচ (মিল × রেট)</span><span>৳${num(r.cost)}</span>
       <span class="mu">হিসাব</span><span>${bal}</span>
     </div>
-    <div class="mu" style="margin-top:8px">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}</div></div>`;
+    <div class="mu" style="margin-top:6px">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}</div></td></tr>`;
 }
 
 function recalcMeal() {
@@ -474,36 +488,40 @@ async function makePdf(kind) {
 /* ---------- পেজ আঁকা ---------- */
 function render() {
   const v = $('#view');
+  paintTabs();
   if (!authReady) { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
-  if (!user || !user.emailVerified) { $('#tabs').querySelectorAll('button').forEach(b => b.classList.remove('on')); return loginView(v); }
+  if (!user || !user.emailVerified) return loginView(v);
   if ((tab === 'rcpt' || tab === 'mgr') && !isOwner) tab = 'sum';
   if (tab === 'log' && !canWrite) tab = 'sum';
-  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
   if (tab === 'log') watchLogs();
   if (!loaded) { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
   const dis = canWrite ? '' : 'disabled', rng = `min="${START}" max="${S.end}"`;
 
   if (tab === 'sum') {
     const k = calc(), g = eggRows();
+    const rowsHtml = k.rows.map((r, i) => {
+      const main = `<tr><td class="nm" data-id="${esc(r.id)}">${i + 1}. ${esc(r.name)}</td><td>${num(r.meal)}</td><td>${num(r.cost)}</td><td>${num(r.dep)}</td><td class="${r.bal >= 0 ? 'pos' : 'neg'}">${r.bal >= 0 ? '+' : '−'}${Math.abs(num(r.bal))}</td></tr>`;
+      return main + (SEL === r.id ? memDetailRow(r.id, k) : '');
+    }).join('');
     v.innerHTML = `<div class="mu" style="margin-bottom:8px">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}</div>
     <div class="c big"><div><b>${num(k.tm)}</b><span>মোট মিল</span></div><div><b>৳${num(k.tb)}</b><span>মোট বাজার</span></div><div><b>৳${num(k.rate)}</b><span>মিল রেট</span></div></div>
     <div class="c sc"><table><tr><th>নাম</th><th>মিল</th><th>খরচ</th><th>জমা</th><th>পাওনা/দেনা</th></tr>
-    ${k.rows.map((r, i) => `<tr><td class="nm" data-id="${esc(r.id)}">${i + 1}. ${esc(r.name)}</td><td>${num(r.meal)}</td><td>${num(r.cost)}</td><td>${num(r.dep)}</td><td class="${r.bal >= 0 ? 'pos' : 'neg'}">${r.bal >= 0 ? '+' : '−'}${Math.abs(num(r.bal))}</td></tr>`).join('') || '<tr><td colspan="5" class="mu">আগে "সদস্য" ট্যাবে নাম যোগ করুন</td></tr>'}</table>
+    ${rowsHtml || '<tr><td colspan="5" class="mu">আগে "সদস্য" ট্যাবে নাম যোগ করুন</td></tr>'}</table>
     <div class="mu" style="margin-top:8px">+ মানে মেস থেকে ফেরত পাবে, − মানে আরও দিতে হবে। নামে চাপলে বিস্তারিত দেখবেন।</div></div>
-    ${SEL && S.members.some(m => m.id === SEL) ? memDetail(SEL) : ''}
     <div class="c">🥚 ডিম: ক্রয় <b>${g.tb}</b> টি, খাওয়া <b>${g.tl + g.tn}</b> টি, অবশিষ্ট <b>${g.bal}</b> টি</div>`;
     v.querySelectorAll('.nm').forEach(td => td.onclick = () => { SEL = SEL === td.dataset.id ? null : td.dataset.id; render(); });
-    const cl = $('#mclose'); if (cl) cl.onclick = () => { SEL = null; render(); };
+    v.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { SEL = null; render(); });
 
   } else if (tab === 'meal') {
     const dm = S.meals[day] || {}, mc = mealTotals(), tot = Object.values(mc).reduce((a, b) => a + b, 0);
     const inp = (id, k) => `<input type="number" min="0" step="0.5" inputmode="decimal" class="eg" data-m="${esc(id)}" data-k="${k}" value="${mealObj(dm[id])[k] ?? ''}" placeholder="0" ${dis}>`;
     v.innerHTML = `<div class="c"><div class="f"><label class="mu">তারিখ<br><input type="date" id="dd" value="${day}" ${rng} style="width:100%"></label></div>
-    <div class="sc"><table class="et"><tr><th>নাম</th><th>দুপুর</th><th>রাত</th><th>সর্বমোট</th></tr>
-    ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td><td>${inp(m.id, 'l')}</td><td>${inp(m.id, 'n')}</td><td><b data-mt="${esc(m.id)}">${num(mc[m.id])}</b></td></tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
-    <tr><td><b>মোট</b></td><td></td><td></td><td><b id="mtt">${num(tot)}</b></td></tr></table></div>
-    <div class="mu" style="margin-top:8px">দুপুর/রাতের মিল সংখ্যা লিখুন (যেমন ১, ১.৫, ২)। সর্বমোট = পুরো সময়কালে ওই সদস্যের মোট মিল।${canWrite ? '' : ' লিখতে ম্যানেজার হিসেবে লগইন করুন।'}</div></div>`;
+    <div class="sc"><table class="et"><tr><th>নাম</th><th>সকাল</th><th>দুপুর</th><th>রাত</th><th>সর্বমোট</th></tr>
+    ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td><td>${inp(m.id, 'b')}</td><td>${inp(m.id, 'l')}</td><td>${inp(m.id, 'n')}</td><td><b data-mt="${esc(m.id)}">${num(mc[m.id])}</b></td></tr>`).join('') || '<tr><td colspan="5" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
+    <tr><td><b>মোট</b></td><td></td><td></td><td></td><td><b id="mtt">${num(tot)}</b></td></tr></table></div>
+    <div class="mu" style="margin-top:8px">সকাল/দুপুর/রাতের মিল সংখ্যা লিখুন (যেমন ১, ১.৫, ২)। সর্বমোট = পুরো সময়কালে ওই সদস্যের মোট মিল।${canWrite ? '' : ' লিখতে ম্যানেজার হিসেবে লগইন করুন।'}</div></div>`;
     $('#dd').onchange = e => { day = e.target.value || dflt(); render(); };
+    const ML = {b: 'সকাল', l: 'দুপুর', n: 'রাত'};
     v.querySelectorAll('.eg').forEach(i => i.onchange = () => {
       const id = i.dataset.m, k = i.dataset.k, x = parseFloat(i.value);
       const d = S.meals[day] = S.meals[day] || {}, e = {...mealObj(d[id])}, old = e[k] || 0;
@@ -511,7 +529,7 @@ function render() {
       if (Object.keys(e).length) d[id] = e; else delete d[id];
       if (!Object.keys(d).length) delete S.meals[day];
       recalcMeal();
-      save(`মিল | ${day} | ${nm(id)} ${k === 'l' ? 'দুপুর' : 'রাত'}: ${old} → ${e[k] || 0}`);
+      save(`মিল | ${day} | ${nm(id)} ${ML[k]}: ${old} → ${e[k] || 0}`);
     });
 
   } else if (tab === 'today') {
@@ -641,7 +659,7 @@ function render() {
         : `<span>${i + 1}. ${esc(m.name)}</span>`;
       let right = '';
       if (isOwner && !editing) right += `<button class="mv" data-up="${i}" ${i === 0 ? 'disabled' : ''}>▲</button> <button class="mv" data-dn="${i}" ${i === n - 1 ? 'disabled' : ''}>▼</button> <button class="s" data-ed="${esc(m.id)}">✎</button> `;
-      if (editing) right += `<button class="p" data-sv="${esc(m.id)}">সেভ</button> <button class="s" data-cx>বাতিল</button> `;
+      if (editing) right += `<button class="p" data-sv="${esc(m.id)}">সেভ</button> <button class="s" data-cx="1">বাতিল</button> `;
       if (canWrite && !editing) right += `<button class="x" data-rm="${esc(m.id)}">মুছুন</button>`;
       return `<div class="r" style="gap:6px">${left}<span style="white-space:nowrap">${right}</span></div>`;
     };
@@ -743,6 +761,29 @@ function loginView(v) {
 }
 
 updRole(); render();
+  {
+  const _loginOld = loginView;
+  loginView = function (v) {
+    if (user && !user.emailVerified) return _loginOld(v);
+    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">হিসাব দেখতে লগইন করতে হবে। অ্যাকাউন্ট না থাকলে "নতুন অ্যাকাউন্ট" চাপুন।</div>
+    <div class="f"><input id="le" type="email" placeholder="ইমেইল"><input id="lp" type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)"></div>
+    <div class="f" style="margin-bottom:4px"><button class="s lb" id="li">লগইন</button> <button class="s lb" id="su">নতুন অ্যাকাউন্ট</button></div>
+    <div style="margin-top:6px"><button class="x" id="fp">পাসওয়ার্ড ভুলে গেছেন?</button></div></div>`;
+    const cred = () => [$('#le').value.trim(), $('#lp').value];
+    const pick = b => {
+      document.querySelectorAll('.lb').forEach(x => { x.style.background = 'none'; x.style.color = 'var(--tx)'; x.style.borderColor = 'var(--ln)'; });
+      b.style.background = '#1e88e5'; b.style.color = '#fff'; b.style.borderColor = '#1e88e5';
+    };
+    $('#li').onclick = () => { pick($('#li')); signInWithEmailAndPassword(auth, ...cred()).catch(e => alert('লগইন হয়নি: ' + e.code)); };
+    $('#su').onclick = async () => {
+      pick($('#su'));
+      try { const c = await createUserWithEmailAndPassword(auth, ...cred()); await sendEmailVerification(c.user); }
+      catch (e) { alert('অ্যাকাউন্ট হয়নি: ' + e.code); }
+    };
+    $('#fp').onclick = () => { const e = $('#le').value.trim(); if (e) sendPasswordResetEmail(auth, e).then(() => alert('রিসেট ইমেইল পাঠানো হয়েছে')); else alert('আগে ইমেইল লিখুন'); };
+  };
+  if (!(user && user.emailVerified)) render();
+  }
 </script>
 <div style="text-align:center;padding:18px 0 28px;color:#1f7a5a;font-weight:700;font-size:clamp(18px,6vw,28px);width:100%">Made by Israfil</div>
 </body>
