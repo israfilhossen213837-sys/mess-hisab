@@ -628,6 +628,18 @@ function loginView(v) {
 }
 
 updRole(); render();
+  {
+  const _upd2 = updRole;
+  updRole = function () {
+    _upd2();
+    const b = document.querySelector('#tabs [data-t="meal"]');
+    if (b && !document.querySelector('#tabs [data-t="today"]')) {
+      const n = document.createElement('button'); n.dataset.t = 'today'; n.textContent = 'আজকের মিল';
+      b.after(n);
+    }
+  };
+  updRole();
+}
 </script>
   <div style="text-align:center;padding:18px 0 28px;color:#1f7a5a;font-weight:700;font-size:clamp(18px,6vw,28px);width:100%">Made by Israfil</div>
 </body>
