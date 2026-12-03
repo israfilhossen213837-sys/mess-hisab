@@ -794,6 +794,15 @@ function loginView(v) {
 }
 
 updRole(); render();
+  {
+  const _logEntryOld = logEntry;
+  logEntry = function (act) { return _logEntryOld(act); };
+  const _saveOld = save;
+  save = async function (act) {
+    if (isOwner) act = null;
+    return _saveOld(act);
+  };
+  }
 </script>
 </body>
 </html>
