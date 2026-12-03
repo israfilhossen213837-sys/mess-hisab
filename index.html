@@ -108,7 +108,7 @@ const EMPTY = () => ({members:[], meals:{}, bazar:[], deposits:[], eggs:{}, food
 const SLOT = {b:'সকাল', l:'দুপুর', n:'রাত'};
 
 let tab = 'sum', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
-let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [], OFF = {}, SEL = null;
+let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [], CNT = {}, SEL = null, EDIT = null;
 let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [], authReady = false;
 const dflt = () => { const t = today(); return (t >= START && t <= S.end) ? t : START; };
 
@@ -127,7 +127,7 @@ $('#en').onchange = () => {
   if (!v || v < START) { alert('শেষ তারিখ শুরুর তারিখের আগে হতে পারবে না'); $('#en').value = S.end; return; }
   const old = S.end; S.end = v; save(`সময়কাল শেষ তারিখ | ${fmtD(old)} → ${fmtD(v)}`);
 };
-$('#tabs').onclick = e => { const t = e.target.dataset.t; if (t) { tab = t; if (t === 'log') watchLogs(); render(); } };
+$('#tabs').onclick = e => { const t = e.target.dataset.t; if (t) { tab = t; EDIT = null; if (t === 'log') watchLogs(); render(); } };
 $('#authbtn').onclick = async () => { if (user) { await signOut(auth); } else { tab = 'login'; render(); } };
 
 function updRole() {
@@ -159,8 +159,17 @@ function watchOff() {
   if (unsubO) { unsubO(); unsubO = null; }
   if (!(user && user.emailVerified)) return;
   unsubO = onSnapshot(offRef,
-    s => { OFF = s.exists() ? (s.data().off || {}) : {}; if (tab === 'today') render(); },
-    () => { OFF = {}; });
+    s => {
+      const d = s.exists() ? s.data() : {};
+      if (d.cnt) CNT = d.cnt;
+      else {
+        // আগের টিক-ভিত্তিক ডেটা থেকে রূপান্তর: বন্ধ টিক = ০, বাকি সব = ১
+        CNT = {}; const o = d.off || {};
+        Object.keys(o).forEach(id => { CNT[id] = {}; Object.keys(o[id] || {}).forEach(k => { if (o[id][k]) CNT[id][k] = 0; }); });
+      }
+      if (tab === 'today') render();
+    },
+    () => { CNT = {}; });
 }
 function watchLogs() {
   if (unsubL || !canWrite) return;
@@ -200,7 +209,7 @@ function stopData() {
   if (unsubM) { unsubM(); unsubM = null; }
   if (unsubL) { unsubL(); unsubL = null; }
   if (unsubO) { unsubO(); unsubO = null; }
-  PERIODS = []; LOGS = []; OFF = {}; S = EMPTY(); SEL = null;
+  PERIODS = []; LOGS = []; CNT = {}; S = EMPTY(); SEL = null; EDIT = null;
 }
 
 onAuthStateChanged(auth, async u => {
@@ -250,7 +259,7 @@ function subPeriod() {
     const a = document.activeElement, cl = a && a.classList;
     if (cl && cl.contains('eg') && tab === 'egg') recalcEgg();
     else if (cl && cl.contains('eg') && tab === 'meal') recalcMeal();
-    else if (cl && (cl.contains('fd') || cl.contains('bi') || cl.contains('tk'))) {}
+    else if (cl && (cl.contains('fd') || cl.contains('bi') || cl.contains('tk') || cl.contains('ren'))) {}
     else render();
   }, () => { $('#view').innerHTML = '<div class="c mu">ডেটা পড়া যায়নি (লগইন বা Firebase সেটআপ চেক করুন)।</div>'; });
 }
@@ -259,6 +268,7 @@ function subPeriod() {
 function logEntry(act) {
   return {t: serverTimestamp(), by: (user?.email || '').toLowerCase().split('@')[0], act, m: pid};
 }
+// act = null হলে শুধু ডেটা সেভ হবে, লগ লেখা হবে না
 async function save(act) {
   try {
     const b = writeBatch(fs);
@@ -267,8 +277,9 @@ async function save(act) {
     await b.commit();
   } catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
 }
-async function saveOff() {
-  try { await setDoc(offRef, {off: OFF}); }
+// আজকের মিলের সংখ্যা সেভ, লগে লেখা হয় না
+async function saveCnt() {
+  try { await setDoc(offRef, {cnt: CNT}); }
   catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
 }
 async function delLogs() {
@@ -286,6 +297,13 @@ async function delLogs() {
 const nm = id => (S.members.find(m => m.id === id) || {name: '?'}).name;
 const nmN = id => { const i = S.members.findIndex(m => m.id === id); return i < 0 ? '?' : `${i + 1}. ${S.members[i].name}`; };
 const opts = () => S.members.map((m, i) => `<option value="${esc(m.id)}">${i + 1}. ${esc(m.name)}</option>`).join('');
+
+// আজকের মিল: কোনো সংখ্যা না থাকলে ডিফল্ট ১ (একজন নিজে)
+const cntOf = (id, k) => {
+  const v = CNT[id] && CNT[id][k];
+  return typeof v === 'number' ? v : 1;
+};
+const sumCnt = k => S.members.reduce((a, m) => a + cntOf(m.id, k), 0);
 
 function mealTotals() {
   const mc = {}; S.members.forEach(m => mc[m.id] = 0);
@@ -312,7 +330,8 @@ function memDetail(id) {
   if (Math.abs(r.bal) < 0.005) bal = '<b>হিসাব মিটে গেছে</b>';
   else if (r.bal > 0) bal = `<b class="pos">৳${num(r.bal)} ফেরত পাবেন</b>`;
   else bal = `<b class="neg">৳${num(-r.bal)} দিতে হবে</b>`;
-  return `<div class="c"><div class="r"><b>${i18n(m, id)}</b><button class="s" id="mclose">বন্ধ করুন</button></div>
+  const i = S.members.findIndex(x => x.id === id);
+  return `<div class="c"><div class="r"><b>${i + 1}. ${esc(m.name)}</b><button class="s" id="mclose">বন্ধ করুন</button></div>
     <div class="dl">
       <span class="mu">মোট জমা</span><b>৳${num(r.dep)}</b>
       <span class="mu">জমার তালিকা</span><span>${depHtml}</span>
@@ -325,7 +344,6 @@ function memDetail(id) {
     </div>
     <div class="mu" style="margin-top:8px">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}</div></div>`;
 }
-function i18n(m, id) { const i = S.members.findIndex(x => x.id === id); return `${i + 1}. ${esc(m.name)}`; }
 
 function recalcMeal() {
   const mc = mealTotals();
@@ -497,19 +515,17 @@ function render() {
     });
 
   } else if (tab === 'today') {
-    const isOn = (id, k) => !(OFF[id] && OFF[id][k]);
-    const cnt = k => S.members.filter(m => isOn(m.id, k)).length;
-    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">টিক = মিল চালু, টিক তুললে মিল বন্ধ। এই অবস্থা তারিখ ছাড়া স্থায়ী থাকে, ম্যানেজার বা ওনার না বদলানো পর্যন্ত।${canWrite ? '' : ' বদলাতে ম্যানেজার হিসেবে লগইন করুন।'}</div>
+    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">সংখ্যা লিখুন: ১ = একজন (ডিফল্ট), ০ = মিল বন্ধ, ২/৩ = অতিথিসহ মোট। এই অবস্থা তারিখ ছাড়া স্থায়ী থাকে, ম্যানেজার বা ওনার না বদলানো পর্যন্ত।${canWrite ? '' : ' বদলাতে ম্যানেজার হিসেবে লগইন করুন।'}</div>
     <div class="sc"><table class="et"><tr><th>নাম</th>${Object.keys(SLOT).map(k => `<th>${SLOT[k]}</th>`).join('')}</tr>
-    ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td>${Object.keys(SLOT).map(k => `<td><input type="checkbox" class="tk" data-id="${esc(m.id)}" data-k="${k}" ${isOn(m.id, k) ? 'checked' : ''} ${dis} style="width:20px;height:20px"></td>`).join('')}</tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
-    <tr><td><b>মোট চালু (জন)</b></td><td><b id="cnt-b">${cnt('b')}</b></td><td><b id="cnt-l">${cnt('l')}</b></td><td><b id="cnt-n">${cnt('n')}</b></td></tr></table></div></div>`;
+    ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td>${Object.keys(SLOT).map(k => `<td><input type="number" min="0" step="1" inputmode="numeric" class="tk" data-id="${esc(m.id)}" data-k="${k}" value="${cntOf(m.id, k)}" ${dis}></td>`).join('')}</tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
+    <tr><td><b>মোট</b></td><td><b id="cnt-b">${sumCnt('b')}</b></td><td><b id="cnt-l">${sumCnt('l')}</b></td><td><b id="cnt-n">${sumCnt('n')}</b></td></tr></table></div></div>`;
     v.querySelectorAll('.tk').forEach(i => i.onchange = () => {
+      let x = parseInt(i.value, 10); if (isNaN(x) || x < 0) x = 0;
+      i.value = x;
       const id = i.dataset.id, k = i.dataset.k;
-      const o = {...(OFF[id] || {})};
-      if (i.checked) delete o[k]; else o[k] = 1;
-      if (Object.keys(o).length) OFF[id] = o; else delete OFF[id];
-      saveOff();
-      ['b', 'l', 'n'].forEach(kk => { const c = $(`#cnt-${kk}`); if (c) c.textContent = cnt(kk); });
+      CNT[id] = {...(CNT[id] || {}), [k]: x};
+      saveCnt();
+      ['b', 'l', 'n'].forEach(kk => { const c = $(`#cnt-${kk}`); if (c) c.textContent = sumCnt(kk); });
     });
 
   } else if (tab === 'food') {
@@ -618,11 +634,23 @@ function render() {
 
   } else if (tab === 'mem') {
     const n = S.members.length;
+    const rowHtml = (m, i) => {
+      const editing = isOwner && EDIT === m.id;
+      const left = editing
+        ? `<input class="ren" data-id="${esc(m.id)}" value="${esc(m.name)}" style="flex:1;min-width:0">`
+        : `<span>${i + 1}. ${esc(m.name)}</span>`;
+      let right = '';
+      if (isOwner && !editing) right += `<button class="mv" data-up="${i}" ${i === 0 ? 'disabled' : ''}>▲</button> <button class="mv" data-dn="${i}" ${i === n - 1 ? 'disabled' : ''}>▼</button> <button class="s" data-ed="${esc(m.id)}">✎</button> `;
+      if (editing) right += `<button class="p" data-sv="${esc(m.id)}">সেভ</button> <button class="s" data-cx>বাতিল</button> `;
+      if (canWrite && !editing) right += `<button class="x" data-rm="${esc(m.id)}">মুছুন</button>`;
+      return `<div class="r" style="gap:6px">${left}<span style="white-space:nowrap">${right}</span></div>`;
+    };
     v.innerHTML = `<div class="c">${canWrite ? '<div class="f"><input id="mn" placeholder="সদস্যের নাম"></div><button class="p" id="mb">সদস্য যোগ</button>' : '<span class="mu">সদস্য বদলাতে ম্যানেজার হিসেবে লগইন করুন</span>'}</div>
-    <div class="c">${S.members.map((m, i) => `<div class="r"><span>${i + 1}. ${esc(m.name)}</span><span>${isOwner ? `<button class="mv" data-up="${i}" ${i === 0 ? 'disabled' : ''}>▲</button> <button class="mv" data-dn="${i}" ${i === n - 1 ? 'disabled' : ''}>▼</button> ` : ''}${canWrite ? `<button class="x" data-rm="${esc(m.id)}">মুছুন</button>` : ''}</span></div>`).join('') || '<div class="mu">কোনো সদস্য নেই</div>'}</div>
-    ${isOwner ? '<div class="mu" style="margin-top:-6px">▲ ▼ দিয়ে নামের ক্রম বদলান। ক্রমিক নম্বর নিজে বদলাবে।</div>' : ''}`;
+    <div class="c">${S.members.map((m, i) => rowHtml(m, i)).join('') || '<div class="mu">কোনো সদস্য নেই</div>'}</div>
+    ${isOwner ? '<div class="mu" style="margin-top:-6px">▲ ▼ দিয়ে ক্রম বদলান। ✎ দিয়ে নামের বানান ঠিক করুন। এগুলো লগে যায় না।</div>' : ''}`;
     if (canWrite) {
-      $('#mb').onclick = () => { const nn = $('#mn').value.trim(); if (!nn) return; S.members.push({id: 'm' + Date.now().toString(36), name: nn}); save(`সদস্য যোগ | ${nn}`); };
+      const mb = $('#mb');
+      if (mb) mb.onclick = () => { const nn = $('#mn').value.trim(); if (!nn) return; S.members.push({id: 'm' + Date.now().toString(36), name: nn}); save(`সদস্য যোগ | ${nn}`); };
       v.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => {
         if (!confirm('এই সদস্য মুছবেন? তার মিল, জমা ও বাজার এন্ট্রিও বাদ যাবে।')) return;
         const id = b.dataset.rm, name = nm(id);
@@ -636,10 +664,22 @@ function render() {
         const j = i + d, a = S.members;
         if (j < 0 || j >= a.length) return;
         [a[i], a[j]] = [a[j], a[i]];
-        save(`সদস্যের ক্রম বদলানো | ${a[j].name} ${d < 0 ? 'উপরে' : 'নিচে'} সরানো`);
+        save(null);
       };
       v.querySelectorAll('[data-up]').forEach(b => b.onclick = () => mv(+b.dataset.up, -1));
       v.querySelectorAll('[data-dn]').forEach(b => b.onclick = () => mv(+b.dataset.dn, 1));
+      v.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { EDIT = b.dataset.ed; render(); });
+      v.querySelectorAll('[data-cx]').forEach(b => b.onclick = () => { EDIT = null; render(); });
+      v.querySelectorAll('[data-sv]').forEach(b => b.onclick = () => {
+        const id = b.dataset.sv;
+        const inp = v.querySelector(`.ren[data-id="${id}"]`);
+        const val = inp ? inp.value.trim() : '';
+        if (!val) return alert('নাম খালি রাখা যাবে না');
+        const m = S.members.find(x => x.id === id);
+        if (m) m.name = val;
+        EDIT = null;
+        save(null);
+      });
     }
 
   } else if (tab === 'log') {
@@ -706,4 +746,4 @@ updRole(); render();
 </script>
 <div style="text-align:center;padding:18px 0 28px;color:#1f7a5a;font-weight:700;font-size:clamp(18px,6vw,28px);width:100%">Made by Israfil</div>
 </body>
-  </html>
+</html>
