@@ -627,6 +627,20 @@ function loginView(v) {
 }
 
 updRole(); render();
+  {
+  const _save = save;
+  save = async function (act) {
+    if (act === null) {
+      try {
+        const b = writeBatch(fs);
+        b.set(ref, JSON.parse(JSON.stringify(S)));
+        await b.commit();
+      } catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
+      return;
+    }
+    return _save(act);
+  };
+}
 </script>
 </body>
 </html>
