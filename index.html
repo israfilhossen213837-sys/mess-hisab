@@ -20,6 +20,8 @@ input,select{font:inherit;padding:8px;border:1px solid var(--ln);border-radius:8
 button.p{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:9px 14px;font:inherit}
 button.s{background:none;border:1px solid var(--ln);color:var(--tx);border-radius:8px;padding:8px 12px;font:inherit}
 button.x{background:none;border:0;color:var(--bad);font:inherit;padding:0 2px}
+button.mv{background:none;border:1px solid var(--ln);color:var(--tx);border-radius:6px;padding:2px 9px;font:inherit}
+button.mv:disabled{opacity:.3}
 .r{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--ln)}
 .r:last-child{border:0}
 .f{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.f>*{flex:1 1 90px}
@@ -27,6 +29,7 @@ button.x{background:none;border:0;color:var(--bad);font:inherit;padding:0 2px}
 .big b{display:block;font-size:18px;color:var(--ac)}.big span{font-size:12px;color:var(--mu)}
 .sc{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-space:nowrap}th:first-child,td:first-child{text-align:left}
+.nm{cursor:pointer;text-decoration:underline;text-decoration-style:dotted}
 .et th,.et td{text-align:center;padding:5px 3px}
 .et input{width:100%;min-width:48px;padding:6px 2px;text-align:center}
 .fdt th,.fdt td{text-align:center;padding:5px 3px;white-space:normal;vertical-align:top}
@@ -35,6 +38,7 @@ th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-s
 .dp td:nth-child(2){white-space:normal;text-align:left}
 .lg{padding:8px 0;border-bottom:1px solid var(--ln);font-size:14px}.lg:last-child{border:0}
 .pos{color:var(--ac)}.neg{color:var(--bad)}.mu{color:var(--mu);font-size:13px}
+.dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;margin-top:8px}
 </style>
 </head>
 <body>
@@ -104,7 +108,7 @@ const EMPTY = () => ({members:[], meals:{}, bazar:[], deposits:[], eggs:{}, food
 const SLOT = {b:'সকাল', l:'দুপুর', n:'রাত'};
 
 let tab = 'sum', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
-let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [], OFF = {};
+let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [], OFF = {}, SEL = null;
 let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [], authReady = false;
 const dflt = () => { const t = today(); return (t >= START && t <= S.end) ? t : START; };
 
@@ -196,7 +200,7 @@ function stopData() {
   if (unsubM) { unsubM(); unsubM = null; }
   if (unsubL) { unsubL(); unsubL = null; }
   if (unsubO) { unsubO(); unsubO = null; }
-  PERIODS = []; LOGS = []; OFF = {}; S = EMPTY();
+  PERIODS = []; LOGS = []; OFF = {}; S = EMPTY(); SEL = null;
 }
 
 onAuthStateChanged(auth, async u => {
@@ -227,7 +231,7 @@ function subPeriod() {
   START = $('#st').value; if (!START) return;
   pid = START.endsWith('-01') ? START.slice(0, 7) : START;
   if (unsubM) unsubM();
-  loaded = false; day = ''; blDay = ''; bDraft = null;
+  loaded = false; day = ''; blDay = ''; bDraft = null; SEL = null;
   ref = doc(fs, 'months', pid);
   unsubM = onSnapshot(ref, async s => {
     const d = s.exists() ? s.data() : null;
@@ -255,7 +259,6 @@ function subPeriod() {
 function logEntry(act) {
   return {t: serverTimestamp(), by: (user?.email || '').toLowerCase().split('@')[0], act, m: pid};
 }
-// act = null হলে শুধু ডেটা সেভ হবে, লগ লেখা হবে না
 async function save(act) {
   try {
     const b = writeBatch(fs);
@@ -264,7 +267,6 @@ async function save(act) {
     await b.commit();
   } catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
 }
-// টিকের অবস্থা সেভ, লগে লেখা হয় না
 async function saveOff() {
   try { await setDoc(offRef, {off: OFF}); }
   catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
@@ -295,10 +297,36 @@ function calc() {
   const tm = Object.values(mc).reduce((a, b) => a + b, 0), rate = tm ? tb / tm : 0;
   const rows = S.members.map(m => {
     const dep = S.deposits.filter(x => x.id === m.id).reduce((a, b) => a + b.amt, 0), cost = mc[m.id] * rate;
-    return {name: m.name, meal: mc[m.id], cost, dep, bal: dep - cost};
+    return {id: m.id, name: m.name, meal: mc[m.id], cost, dep, bal: dep - cost};
   });
   return {tb, tm, rate, rows};
 }
+function memDetail(id) {
+  const m = S.members.find(x => x.id === id); if (!m) return '';
+  const k = calc(), r = k.rows.find(x => x.id === id);
+  let lu = 0, ni = 0;
+  Object.values(S.meals).forEach(d => { const o = mealObj(d[id]); lu += o.l || 0; ni += o.n || 0; });
+  const deps = S.deposits.filter(x => x.id === id);
+  const depHtml = deps.length ? deps.map(x => `${fmtD(x.d)} · ৳${num(x.amt)}`).join('<br>') : '<span class="mu">কোনো জমা নেই</span>';
+  let bal;
+  if (Math.abs(r.bal) < 0.005) bal = '<b>হিসাব মিটে গেছে</b>';
+  else if (r.bal > 0) bal = `<b class="pos">৳${num(r.bal)} ফেরত পাবেন</b>`;
+  else bal = `<b class="neg">৳${num(-r.bal)} দিতে হবে</b>`;
+  return `<div class="c"><div class="r"><b>${i18n(m, id)}</b><button class="s" id="mclose">বন্ধ করুন</button></div>
+    <div class="dl">
+      <span class="mu">মোট জমা</span><b>৳${num(r.dep)}</b>
+      <span class="mu">জমার তালিকা</span><span>${depHtml}</span>
+      <span class="mu">দুপুরের মিল</span><span>${num(lu)}</span>
+      <span class="mu">রাতের মিল</span><span>${num(ni)}</span>
+      <span class="mu">মোট মিল</span><b>${num(r.meal)}</b>
+      <span class="mu">মিল রেট</span><span>৳${num(k.rate)}</span>
+      <span class="mu">মিলের খরচ (মিল × রেট)</span><span>৳${num(r.cost)}</span>
+      <span class="mu">হিসাব</span><span>${bal}</span>
+    </div>
+    <div class="mu" style="margin-top:8px">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}</div></div>`;
+}
+function i18n(m, id) { const i = S.members.findIndex(x => x.id === id); return `${i + 1}. ${esc(m.name)}`; }
+
 function recalcMeal() {
   const mc = mealTotals();
   S.members.forEach(m => { const c = document.querySelector(`[data-mt="${m.id}"]`); if (c) c.textContent = num(mc[m.id]); });
@@ -442,9 +470,12 @@ function render() {
     v.innerHTML = `<div class="mu" style="margin-bottom:8px">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}</div>
     <div class="c big"><div><b>${num(k.tm)}</b><span>মোট মিল</span></div><div><b>৳${num(k.tb)}</b><span>মোট বাজার</span></div><div><b>৳${num(k.rate)}</b><span>মিল রেট</span></div></div>
     <div class="c sc"><table><tr><th>নাম</th><th>মিল</th><th>খরচ</th><th>জমা</th><th>পাওনা/দেনা</th></tr>
-    ${k.rows.map((r, i) => `<tr><td>${i + 1}. ${esc(r.name)}</td><td>${num(r.meal)}</td><td>${num(r.cost)}</td><td>${num(r.dep)}</td><td class="${r.bal >= 0 ? 'pos' : 'neg'}">${r.bal >= 0 ? '+' : '−'}${Math.abs(num(r.bal))}</td></tr>`).join('') || '<tr><td colspan="5" class="mu">আগে "সদস্য" ট্যাবে নাম যোগ করুন</td></tr>'}</table>
-    <div class="mu" style="margin-top:8px">+ মানে মেস থেকে ফেরত পাবে, − মানে আরও দিতে হবে।</div></div>
+    ${k.rows.map((r, i) => `<tr><td class="nm" data-id="${esc(r.id)}">${i + 1}. ${esc(r.name)}</td><td>${num(r.meal)}</td><td>${num(r.cost)}</td><td>${num(r.dep)}</td><td class="${r.bal >= 0 ? 'pos' : 'neg'}">${r.bal >= 0 ? '+' : '−'}${Math.abs(num(r.bal))}</td></tr>`).join('') || '<tr><td colspan="5" class="mu">আগে "সদস্য" ট্যাবে নাম যোগ করুন</td></tr>'}</table>
+    <div class="mu" style="margin-top:8px">+ মানে মেস থেকে ফেরত পাবে, − মানে আরও দিতে হবে। নামে চাপলে বিস্তারিত দেখবেন।</div></div>
+    ${SEL && S.members.some(m => m.id === SEL) ? memDetail(SEL) : ''}
     <div class="c">🥚 ডিম: ক্রয় <b>${g.tb}</b> টি, খাওয়া <b>${g.tl + g.tn}</b> টি, অবশিষ্ট <b>${g.bal}</b> টি</div>`;
+    v.querySelectorAll('.nm').forEach(td => td.onclick = () => { SEL = SEL === td.dataset.id ? null : td.dataset.id; render(); });
+    const cl = $('#mclose'); if (cl) cl.onclick = () => { SEL = null; render(); };
 
   } else if (tab === 'meal') {
     const dm = S.meals[day] || {}, mc = mealTotals(), tot = Object.values(mc).reduce((a, b) => a + b, 0);
@@ -586,10 +617,12 @@ function render() {
     });
 
   } else if (tab === 'mem') {
+    const n = S.members.length;
     v.innerHTML = `<div class="c">${canWrite ? '<div class="f"><input id="mn" placeholder="সদস্যের নাম"></div><button class="p" id="mb">সদস্য যোগ</button>' : '<span class="mu">সদস্য বদলাতে ম্যানেজার হিসেবে লগইন করুন</span>'}</div>
-    <div class="c">${S.members.map((m, i) => `<div class="r"><span>${i + 1}. ${esc(m.name)}</span>${canWrite ? `<button class="x" data-rm="${esc(m.id)}">মুছুন</button>` : ''}</div>`).join('') || '<div class="mu">কোনো সদস্য নেই</div>'}</div>`;
+    <div class="c">${S.members.map((m, i) => `<div class="r"><span>${i + 1}. ${esc(m.name)}</span><span>${isOwner ? `<button class="mv" data-up="${i}" ${i === 0 ? 'disabled' : ''}>▲</button> <button class="mv" data-dn="${i}" ${i === n - 1 ? 'disabled' : ''}>▼</button> ` : ''}${canWrite ? `<button class="x" data-rm="${esc(m.id)}">মুছুন</button>` : ''}</span></div>`).join('') || '<div class="mu">কোনো সদস্য নেই</div>'}</div>
+    ${isOwner ? '<div class="mu" style="margin-top:-6px">▲ ▼ দিয়ে নামের ক্রম বদলান। ক্রমিক নম্বর নিজে বদলাবে।</div>' : ''}`;
     if (canWrite) {
-      $('#mb').onclick = () => { const n = $('#mn').value.trim(); if (!n) return; S.members.push({id: 'm' + Date.now().toString(36), name: n}); save(`সদস্য যোগ | ${n}`); };
+      $('#mb').onclick = () => { const nn = $('#mn').value.trim(); if (!nn) return; S.members.push({id: 'm' + Date.now().toString(36), name: nn}); save(`সদস্য যোগ | ${nn}`); };
       v.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => {
         if (!confirm('এই সদস্য মুছবেন? তার মিল, জমা ও বাজার এন্ট্রিও বাদ যাবে।')) return;
         const id = b.dataset.rm, name = nm(id);
@@ -597,6 +630,16 @@ function render() {
         S.bazar = S.bazar.filter(x => x.id !== id); Object.values(S.meals).forEach(d => delete d[id]);
         save(`সদস্য মুছেছে | ${name} (তার মিল, জমা, বাজার এন্ট্রিসহ)`);
       });
+    }
+    if (isOwner) {
+      const mv = (i, d) => {
+        const j = i + d, a = S.members;
+        if (j < 0 || j >= a.length) return;
+        [a[i], a[j]] = [a[j], a[i]];
+        save(`সদস্যের ক্রম বদলানো | ${a[j].name} ${d < 0 ? 'উপরে' : 'নিচে'} সরানো`);
+      };
+      v.querySelectorAll('[data-up]').forEach(b => b.onclick = () => mv(+b.dataset.up, -1));
+      v.querySelectorAll('[data-dn]').forEach(b => b.onclick = () => mv(+b.dataset.dn, 1));
     }
 
   } else if (tab === 'log') {
@@ -663,4 +706,4 @@ updRole(); render();
 </script>
 <div style="text-align:center;padding:18px 0 28px;color:#1f7a5a;font-weight:700;font-size:clamp(18px,6vw,28px);width:100%">Made by Israfil</div>
 </body>
-</html>
+  </html>
