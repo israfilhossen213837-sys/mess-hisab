@@ -99,7 +99,8 @@ const loadLib = (url, ok) => new Promise((res, rej) => {
   s.onerror = () => rej(new Error('লাইব্রেরি লোড হয়নি, ইন্টারনেট চেক করুন'));
   document.head.appendChild(s);
 });
-const EMPTY = () => ({members:[], meals:{}, bazar:[], deposits:[], eggs:{}, food:{}, blist:{}, end:''});
+const EMPTY = () => ({members:[], meals:{}, bazar:[], deposits:[], eggs:{}, food:{}, blist:{}, off:{}, end:''});
+const SLOT = {b:'সকাল', l:'দুপুর', n:'রাত'};
 
 let tab = 'sum', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, loaded = false, started = false;
 let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [];
@@ -135,7 +136,7 @@ function updRole() {
   $('#en').disabled = !canWrite;
   $('#pc').style.display = ok ? '' : 'none';
   $('#tabs').style.display = ok ? '' : 'none';
-  const t = [['sum','সারাংশ'],['meal','মিল'],['food','খাবার'],['bazar','বাজার'],['blist','বাজার লিস্ট'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য']];
+  const t = [['sum','সারাংশ'],['meal','মিল'],['today','আজকের মিল'],['food','খাবার'],['bazar','বাজার'],['blist','বাজার লিস্ট'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য']];
   if (canWrite) t.push(['log','লগ']);
   if (isOwner) t.push(['rcpt','রিসিট'], ['mgr','ম্যানেজার']);
   $('#tabs').innerHTML = t.map(x => `<button data-t="${x[0]}">${x[1]}</button>`).join('');
@@ -227,7 +228,7 @@ function subPeriod() {
     }
     const x = d || {};
     S = {members: x.members || [], meals: x.meals || {}, bazar: x.bazar || [], deposits: x.deposits || [],
-         eggs: x.eggs || {}, food: x.food || {}, blist: x.blist || {}, end: x.end || defEnd(START)};
+         eggs: x.eggs || {}, food: x.food || {}, blist: x.blist || {}, off: x.off || {}, end: x.end || defEnd(START)};
     if (day < START || day > S.end) day = dflt();
     $('#en').value = S.end;
     if (d) upPer(); else renderPer();
@@ -235,7 +236,7 @@ function subPeriod() {
     const a = document.activeElement, cl = a && a.classList;
     if (cl && cl.contains('eg') && tab === 'egg') recalcEgg();
     else if (cl && cl.contains('eg') && tab === 'meal') recalcMeal();
-    else if (cl && (cl.contains('fd') || cl.contains('bi'))) {}
+    else if (cl && (cl.contains('fd') || cl.contains('bi') || cl.contains('tk'))) {}
     else render();
   }, () => { $('#view').innerHTML = '<div class="c mu">ডেটা পড়া যায়নি (লগইন বা Firebase সেটআপ চেক করুন)।</div>'; });
 }
@@ -449,6 +450,25 @@ function render() {
       save(`মিল | ${day} | ${nm(id)} ${k === 'l' ? 'দুপুর' : 'রাত'}: ${old} → ${e[k] || 0}`);
     });
 
+  } else if (tab === 'today') {
+    const td = today(), offD = (S.off && S.off[td]) || {};
+    const isOn = (id, k) => !(offD[id] && offD[id][k]);
+    const cnt = k => S.members.filter(m => isOn(m.id, k)).length;
+    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">আজকের তারিখ: ${fmtD(td)}। টিক = মিল চালু, টিক তুললে মিল বন্ধ।${canWrite ? '' : ' বদলাতে ম্যানেজার হিসেবে লগইন করুন।'}</div>
+    <div class="sc"><table class="et"><tr><th>নাম</th>${Object.keys(SLOT).map(k => `<th>${SLOT[k]}</th>`).join('')}</tr>
+    ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td>${Object.keys(SLOT).map(k => `<td><input type="checkbox" class="tk" data-id="${esc(m.id)}" data-k="${k}" ${isOn(m.id, k) ? 'checked' : ''} ${dis} style="width:20px;height:20px"></td>`).join('')}</tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
+    <tr><td><b>মোট চালু (জন)</b></td>${Object.keys(SLOT).map(k => `<td><b>${cnt(k)}</b></td>`).join('')}</tr></table></div></div>`;
+    v.querySelectorAll('.tk').forEach(i => i.onchange = () => {
+      const id = i.dataset.id, k = i.dataset.k;
+      const od = S.off = S.off || {};
+      const dd = od[td] = od[td] || {};
+      const o = {...(dd[id] || {})};
+      if (i.checked) delete o[k]; else o[k] = 1;
+      if (Object.keys(o).length) dd[id] = o; else delete dd[id];
+      if (!Object.keys(dd).length) delete od[td];
+      save(`আজকের মিল | ${fmtD(td)} | ${nm(id)} ${SLOT[k]}: ${i.checked ? 'চালু' : 'বন্ধ'}`);
+    });
+
   } else if (tab === 'food') {
     const cell = (ds, k) => {
       const t = (S.food[ds] || {})[k] || '';
@@ -628,19 +648,7 @@ function loginView(v) {
 }
 
 updRole(); render();
-  {
-  const _upd2 = updRole;
-  updRole = function () {
-    _upd2();
-    const b = document.querySelector('#tabs [data-t="meal"]');
-    if (b && !document.querySelector('#tabs [data-t="today"]')) {
-      const n = document.createElement('button'); n.dataset.t = 'today'; n.textContent = 'আজকের মিল';
-      b.after(n);
-    }
-  };
-  updRole();
-}
 </script>
-  <div style="text-align:center;padding:18px 0 28px;color:#1f7a5a;font-weight:700;font-size:clamp(18px,6vw,28px);width:100%">Made by Israfil</div>
+<div style="text-align:center;padding:18px 0 28px;color:#1f7a5a;font-weight:700;font-size:clamp(18px,6vw,28px);width:100%">Made by Israfil</div>
 </body>
 </html>
