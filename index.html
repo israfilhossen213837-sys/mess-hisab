@@ -299,10 +299,12 @@ function subPeriod() {
 }
 
 /* ---------- সেভ, লগ ---------- */
+// ওনারের কাজ কখনো লগে যায় না। শুধু ম্যানেজারের কাজ যায়।
 function logEntry(act) {
   return {t: serverTimestamp(), by: (user?.email || '').toLowerCase().split('@')[0], act, m: pid};
 }
 async function save(act) {
+  if (isOwner) act = null;
   try {
     const b = writeBatch(fs);
     b.set(ref, JSON.parse(JSON.stringify(S)));
@@ -587,9 +589,10 @@ function render() {
     v.querySelectorAll('.fd').forEach(i => i.onchange = () => {
       const d = i.dataset.d, k = i.dataset.k, val = i.value.trim();
       const f = S.food[d] = S.food[d] || {};
+      const old = f[k] || '';
       if (val) f[k] = val; else delete f[k];
       if (!Object.keys(f).length) delete S.food[d];
-      save(null);
+      save(`খাবার | ${d} | ${{b:'সকাল', l:'দুপুর', n:'রাত'}[k]}: ${old || '-'} → ${val || '-'}`);
     });
 
   } else if (tab === 'bazar') {
@@ -633,7 +636,7 @@ function render() {
       $('#bsv').onclick = () => {
         const arr = cur(); S.blist = S.blist || {};
         if (arr.length) S.blist[bd] = arr; else delete S.blist[bd];
-        bDraft = null; save(null);
+        bDraft = null; save(`বাজার লিস্ট | ${fmtD(bd)} | ${arr.length}টি আইটেম`);
       };
     }
 
@@ -732,7 +735,7 @@ function render() {
 
   } else if (tab === 'log') {
     const fmt = x => x.t ? x.t.toDate().toLocaleString('bn-BD', {year: 'numeric', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : 'এইমাত্র';
-    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:6px">সব পরিবর্তন (মোট ${LOGS.length}টি)। ম্যানেজাররা লগ বদলাতে বা মুছতে পারেন না।</div>
+    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:6px">ম্যানেজারের সব পরিবর্তন (মোট ${LOGS.length}টি)। ম্যানেজার লগ বদলাতে বা মুছতে পারেন না।</div>
     ${isOwner ? `<div style="margin-bottom:8px"><button class="s" id="dl" style="color:var(--bad)">এই সময়কালের লগ মুছুন (${fmtD(START)} – ${fmtD(S.end)})</button></div>` : ''}
     ${LOGS.map(x => `<div class="lg"><b>${esc(x.by || '?')}</b> <span class="mu">${esc(fmt(x))}${pl(x.m) ? ' · সময়কাল ' + pl(x.m) : ''}</span><br>${esc(x.act || '')}</div>`).join('') || '<div class="mu">এখনো কোনো পরিবর্তন নেই</div>'}</div>`;
     const dl = $('#dl');
@@ -757,7 +760,8 @@ function render() {
       try {
         const b = writeBatch(fs);
         b.set(doc(fs, 'config', 'managers'), {emails: list});
-        b.set(doc(collection(fs, 'logs')), logEntry(act));
+        // ওনারের কাজ লগে যায় না
+        if (!isOwner) b.set(doc(collection(fs, 'logs')), logEntry(act));
         await b.commit();
       } catch (e) { alert('সেভ হয়নি'); }
     };
@@ -794,15 +798,6 @@ function loginView(v) {
 }
 
 updRole(); render();
-  {
-  const _logEntryOld = logEntry;
-  logEntry = function (act) { return _logEntryOld(act); };
-  const _saveOld = save;
-  save = async function (act) {
-    if (isOwner) act = null;
-    return _saveOld(act);
-  };
-  }
 </script>
 </body>
 </html>
