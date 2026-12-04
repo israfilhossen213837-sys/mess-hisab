@@ -337,9 +337,16 @@ const nm = id => (S.members.find(m => m.id === id) || {name: '?'}).name;
 const nmN = id => { const i = S.members.findIndex(m => m.id === id); return i < 0 ? '?' : `${i + 1}. ${S.members[i].name}`; };
 const opts = () => S.members.map((m, i) => `<option value="${esc(m.id)}">${i + 1}. ${esc(m.name)}</option>`).join('');
 
+// null মানে ঘর ফাঁকা (রিসেটের পর), হিসাবে ০ ধরা হয়
 const cntOf = (id, k) => {
   const v = CNT[id] && CNT[id][k];
+  if (v === null) return 0;
   return typeof v === 'number' ? v : 1;
+};
+// ইনপুট ঘরে দেখানোর জন্য: null হলে ফাঁকা, না হলে সংখ্যা
+const rawCnt = (id, k) => {
+  const v = CNT[id] && CNT[id][k];
+  return v === null ? '' : cntOf(id, k);
 };
 const sumCnt = k => S.members.reduce((a, m) => a + cntOf(m.id, k), 0);
 
@@ -406,7 +413,7 @@ function recalcEgg() {
   set('#etb', r.tb); set('#etl', r.tl); set('#etn', r.tn); set('#etr', r.bal);
 }
 
-/* ---------- চলমান মিল → মিলে যোগ (যোগের পর সবার চলমান মিল ০, অর্থাৎ সবাই বন্ধ) ---------- */
+/* ---------- চলমান মিল → মিলে যোগ (যোগের পর সবার চলমান মিল ফাঁকা/০, অর্থাৎ সবাই বন্ধ) ---------- */
 async function addToMeal() {
   if (!canWrite) return;
   const d = MDATE;
@@ -423,9 +430,9 @@ async function addToMeal() {
     });
     if (changed) dayObj[m.id] = cur;
   });
-  // যোগের পর সবার চলমান মিল ০ হবে, পরে ম্যানেজার জেনে নতুন সংখ্যা বসাবেন
+  // যোগের পর সবার চলমান মিল ফাঁকা (null) হবে, ঘরে ধূসর ০ প্লেসহোল্ডার দেখাবে
   const zero = {};
-  S.members.forEach(m => { zero[m.id] = {b: 0, l: 0, n: 0}; });
+  S.members.forEach(m => { zero[m.id] = {b: null, l: null, n: null}; });
   CNT = zero;
   await save(null);
   await saveCnt();
@@ -602,13 +609,14 @@ function render() {
     <div class="f"><label class="mu">মিলে যোগ হবে যে তারিখে<br><input type="date" id="mdt" class="mdt" value="${MDATE}" ${dis} style="width:100%"></label></div>
     <div class="mu" style="margin-bottom:8px">সংখ্যা লিখুন: ১ = একজন (ডিফল্ট), ০ = মিল বন্ধ, ২/৩ = অতিথিসহ মোট। "মিলে যোগ" চাপলে এই সংখ্যা মিল ট্যাবে যোগ হবে, এবং সবার চলমান মিল বন্ধ (০) হবে।${canWrite ? '' : ' বদলাতে ম্যানেজার হিসেবে লগইন করুন।'}</div>
     <div class="sc"><table class="et"><tr><th>নাম</th>${Object.keys(SLOT).map(k => `<th>${SLOT[k]}</th>`).join('')}</tr>
-    ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td>${Object.keys(SLOT).map(k => `<td><input type="number" min="0" step="1" inputmode="numeric" class="tk" data-id="${esc(m.id)}" data-k="${k}" value="${cntOf(m.id, k)}" ${dis}></td>`).join('')}</tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
+    ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td>${Object.keys(SLOT).map(k => `<td><input type="number" min="0" step="1" inputmode="numeric" class="tk" data-id="${esc(m.id)}" data-k="${k}" value="${rawCnt(m.id, k)}" placeholder="0" ${dis}></td>`).join('')}</tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
     <tr><td><b>মোট</b></td><td><b id="cnt-b">${sumCnt('b')}</b></td><td><b id="cnt-l">${sumCnt('l')}</b></td><td><b id="cnt-n">${sumCnt('n')}</b></td></tr></table></div></div>`;
     const dt = v.querySelector('#mdt');
     if (dt) dt.onchange = () => { if (!dt.value) return; MDATE = dt.value; saveCnt(); };
     v.querySelectorAll('.tk').forEach(i => i.onchange = () => {
-      let x = parseInt(i.value, 10); if (isNaN(x) || x < 0) x = 0;
-      i.value = x;
+      let x = parseInt(i.value, 10);
+      if (isNaN(x)) x = null; else if (x < 0) x = 0;
+      i.value = x === null ? '' : x;
       const id = i.dataset.id, k = i.dataset.k;
       CNT[id] = {...(CNT[id] || {}), [k]: x};
       saveCnt();
