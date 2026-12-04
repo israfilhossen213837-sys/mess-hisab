@@ -823,25 +823,7 @@ updRole(); render();
     });
   };
   render();
-}
-  {
-  const _render3 = render;
-  render = function () {
-    _render3();
-    const menu = document.querySelector('#menu');
-    if (menu && !menu.querySelector('#apkdl')) {
-      const a = document.createElement('a');
-      a.id = 'apkdl';
-      a.href = 'mess-hisab.apk';
-      a.setAttribute('download', 'MessHisab.apk');
-      a.textContent = 'অ্যাপ ডাউনলোড';
-      a.style.cssText = 'display:block;width:100%;text-align:left;padding:10px 12px;color:var(--tx);text-decoration:none;font:inherit;border-radius:6px';
-      const logout = menu.querySelector('#logoutbtn');
-      menu.insertBefore(a, logout);
-    }
-  };
-  render();
-}
+  }
 </script>
 </body>
 </html>
