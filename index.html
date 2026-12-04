@@ -205,7 +205,11 @@ function watchOff() {
         CNT = {}; const o = d.off || {};
         Object.keys(o).forEach(id => { CNT[id] = {}; Object.keys(o[id] || {}).forEach(k => { if (o[id][k]) CNT[id][k] = 0; }); });
       }
-      if (tab === 'today') render();
+      if (tab === 'today') {
+        // ঘরে লেখার সময় পেজ নতুন করে আঁকা হয় না, তাই কিবোর্ড/ফোকাস হারায় না
+        const a = document.activeElement, cl = a && a.classList;
+        if (cl && (cl.contains('tk') || cl.contains('mdt'))) recalcCnt(); else render();
+      }
     },
     () => { CNT = {}; MDATE = today(); });
 }
@@ -349,6 +353,15 @@ const rawCnt = (id, k) => {
   return v === null ? '' : cntOf(id, k);
 };
 const sumCnt = k => S.members.reduce((a, m) => a + cntOf(m.id, k), 0);
+
+// চলমান মিল ট্যাবে পেজ না আঁকে শুধু মান ও মোট আপডেট (যে ঘরে কার্সার আছে সেটা ছোঁয়া হয় না)
+function recalcCnt() {
+  document.querySelectorAll('.tk').forEach(i => {
+    if (i !== document.activeElement) i.value = rawCnt(i.dataset.id, i.dataset.k);
+  });
+  const d = $('#mdt'); if (d && d !== document.activeElement && MDATE) d.value = MDATE;
+  ['b', 'l', 'n'].forEach(kk => { const c = $(`#cnt-${kk}`); if (c) c.textContent = sumCnt(kk); });
+}
 
 function mealTotals() {
   const mc = {}; S.members.forEach(m => mc[m.id] = 0);
@@ -586,7 +599,7 @@ function render() {
 
   if (tab === 'meal') {
     const dm = S.meals[day] || {}, mc = mealTotals(), tot = Object.values(mc).reduce((a, b) => a + b, 0);
-    const inp = (id, k) => `<input type="number" min="0" step="0.5" inputmode="decimal" class="eg" data-m="${esc(id)}" data-k="${k}" value="${mealObj(dm[id])[k] ?? ''}" placeholder="0" ${dis}>`;
+    const inp = (id, k) => `<input type="number" min="0" step="0.5" inputmode="decimal" enterkeyhint="next" class="eg" data-m="${esc(id)}" data-k="${k}" value="${mealObj(dm[id])[k] ?? ''}" placeholder="0" ${dis}>`;
     v.innerHTML = `<div class="c"><div class="f"><label class="mu">তারিখ<br><input type="date" id="dd" value="${day}" ${rng} style="width:100%"></label></div>
     <div class="sc"><table class="et"><tr><th>নাম</th><th>সকাল</th><th>দুপুর</th><th>রাত</th><th>সর্বমোট</th></tr>
     ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td><td>${inp(m.id, 'b')}</td><td>${inp(m.id, 'l')}</td><td>${inp(m.id, 'n')}</td><td><b data-mt="${esc(m.id)}">${num(mc[m.id])}</b></td></tr>`).join('') || '<tr><td colspan="5" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
@@ -609,7 +622,7 @@ function render() {
     <div class="f"><label class="mu">মিলে যোগ হবে যে তারিখে<br><input type="date" id="mdt" class="mdt" value="${MDATE}" ${dis} style="width:100%"></label></div>
     <div class="mu" style="margin-bottom:8px">সংখ্যা লিখুন: ১ = একজন (ডিফল্ট), ০ = মিল বন্ধ, ২/৩ = অতিথিসহ মোট। "মিলে যোগ" চাপলে এই সংখ্যা মিল ট্যাবে যোগ হবে, এবং সবার চলমান মিল বন্ধ (০) হবে।${canWrite ? '' : ' বদলাতে ম্যানেজার হিসেবে লগইন করুন।'}</div>
     <div class="sc"><table class="et"><tr><th>নাম</th>${Object.keys(SLOT).map(k => `<th>${SLOT[k]}</th>`).join('')}</tr>
-    ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td>${Object.keys(SLOT).map(k => `<td><input type="number" min="0" step="1" inputmode="numeric" class="tk" data-id="${esc(m.id)}" data-k="${k}" value="${rawCnt(m.id, k)}" placeholder="0" ${dis}></td>`).join('')}</tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
+    ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td>${Object.keys(SLOT).map(k => `<td><input type="number" min="0" step="1" inputmode="numeric" enterkeyhint="next" class="tk" data-id="${esc(m.id)}" data-k="${k}" value="${rawCnt(m.id, k)}" placeholder="0" ${dis}></td>`).join('')}</tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
     <tr><td><b>মোট</b></td><td><b id="cnt-b">${sumCnt('b')}</b></td><td><b id="cnt-l">${sumCnt('l')}</b></td><td><b id="cnt-n">${sumCnt('n')}</b></td></tr></table></div></div>`;
     const dt = v.querySelector('#mdt');
     if (dt) dt.onchange = () => { if (!dt.value) return; MDATE = dt.value; saveCnt(); };
@@ -619,14 +632,14 @@ function render() {
       i.value = x === null ? '' : x;
       const id = i.dataset.id, k = i.dataset.k;
       CNT[id] = {...(CNT[id] || {}), [k]: x};
+      recalcCnt();
       saveCnt();
-      ['b', 'l', 'n'].forEach(kk => { const c = $(`#cnt-${kk}`); if (c) c.textContent = sumCnt(kk); });
     });
 
   } else if (tab === 'food') {
     const cell = (ds, k) => {
       const t = (S.food[ds] || {})[k] || '';
-      return canWrite ? `<input type="text" class="fd" data-d="${ds}" data-k="${k}" value="${esc(t)}" placeholder="-">` : (esc(t) || '<span class="mu">-</span>');
+      return canWrite ? `<input type="text" enterkeyhint="next" class="fd" data-d="${ds}" data-k="${k}" value="${esc(t)}" placeholder="-">` : (esc(t) || '<span class="mu">-</span>');
     };
     v.innerHTML = `<div class="c sc"><table class="fdt"><tr><th>তারিখ</th><th>সকাল</th><th>দুপুর</th><th>রাত</th></tr>
     ${dateList(START, S.end).map(ds => `<tr><td>${ds.slice(8)}/${ds.slice(5, 7)}</td><td>${cell(ds, 'b')}</td><td>${cell(ds, 'l')}</td><td>${cell(ds, 'n')}</td></tr>`).join('')}</table>
@@ -712,7 +725,7 @@ function render() {
 
   } else if (tab === 'egg') {
     const r = eggRows();
-    const inp = (ds, k, e) => `<input type="number" min="0" step="1" inputmode="numeric" class="eg" data-d="${ds}" data-k="${k}" value="${e[k] ?? ''}" ${dis}>`;
+    const inp = (ds, k, e) => `<input type="number" min="0" step="1" inputmode="numeric" enterkeyhint="next" class="eg" data-d="${ds}" data-k="${k}" value="${e[k] ?? ''}" ${dis}>`;
     v.innerHTML = `<div class="c sc"><table class="et"><tr><th>তারিখ</th><th>ক্রয়কৃত ডিম</th><th>দুপুর</th><th>রাত</th><th>অবশিষ্ট</th></tr>
     ${r.rows.map(x => `<tr><td>${x.label}</td><td>${inp(x.ds, 'b', x.e)}</td><td>${inp(x.ds, 'l', x.e)}</td><td>${inp(x.ds, 'n', x.e)}</td><td data-bal="${x.ds}" class="${x.bal < 0 ? 'neg' : ''}">${x.bal}</td></tr>`).join('')}
     <tr><td><b>মোট</b></td><td><b id="etb">${r.tb}</b></td><td><b id="etl">${r.tl}</b></td><td><b id="etn">${r.tn}</b></td><td><b id="etr">${r.bal}</b></td></tr></table>
