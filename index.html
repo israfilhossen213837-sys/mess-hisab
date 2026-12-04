@@ -24,7 +24,7 @@ input,select{font:inherit;padding:8px;border:1px solid var(--ln);border-radius:8
 button{font:inherit}
 button.p{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:9px 14px}
 button.s{background:var(--card);border:1px solid var(--ln);color:var(--tx);border-radius:8px;padding:8px 12px}
-button.s.on,button.p.on{background:var(--sel);color:#fff;border-color:var(--sel)}
+button.g{background:#2e7d32;color:#fff;border:0;border-radius:8px;padding:8px 14px}
 button.lb{background:#fff;color:#1d2420;border:1px solid var(--ln);border-radius:8px;padding:8px;font-size:16px;flex:1 1 130px}
 button.lb.on{background:var(--sel);color:#fff;border-color:var(--sel)}
 button.x{background:none;border:0;color:var(--bad);padding:0 2px}
@@ -120,8 +120,8 @@ const EMPTY = () => ({members:[], meals:{}, bazar:[], deposits:[], eggs:{}, food
 const SLOT = {b:'সকাল', l:'দুপুর', n:'রাত'};
 const OTHERS = [['meal','মিল'],['today','চলমান মিল'],['food','খাবার'],['bazar','বাজার'],['blist','বাজার লিস্ট'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ'],['rcpt','রিসিট'],['mgr','ম্যানেজার']];
 
-let tab = 'sum', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
-let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [], CNT = {}, SEL = null, EDIT = null;
+let tab = 'sum', lastSub = '', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
+let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [], CNT = {}, MDATE = '', SEL = null, EDIT = null;
 let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [], authReady = false;
 const dflt = () => { const t = today(); return (t >= START && t <= S.end) ? t : START; };
 
@@ -135,13 +135,14 @@ function paintTabs() {
 const goHandler = e => {
   const b = e.target.closest('[data-go]'); if (!b) return;
   tab = b.dataset.go; EDIT = null;
+  if (tab !== 'list' && tab !== 'sum') lastSub = tab;
   if (tab === 'log') watchLogs();
   render();
 };
 $('#tabs').onclick = goHandler;
 $('#view').onclick = goHandler;
 
-/* ---------- ⋮ মেনু (একটাই) ---------- */
+/* ---------- ⋮ মেনু ---------- */
 function paintDots() {
   const box = $('#dbox');
   if (!user) { box.innerHTML = ''; return; }
@@ -198,6 +199,7 @@ function watchOff() {
   unsubO = onSnapshot(offRef,
     s => {
       const d = s.exists() ? s.data() : {};
+      MDATE = d.date || today();
       if (d.cnt) CNT = d.cnt;
       else {
         CNT = {}; const o = d.off || {};
@@ -205,7 +207,7 @@ function watchOff() {
       }
       if (tab === 'today') render();
     },
-    () => { CNT = {}; });
+    () => { CNT = {}; MDATE = today(); });
 }
 function watchLogs() {
   if (unsubL || !canWrite) return;
@@ -295,7 +297,7 @@ function subPeriod() {
     const a = document.activeElement, cl = a && a.classList;
     if (cl && cl.contains('eg') && tab === 'egg') recalcEgg();
     else if (cl && cl.contains('eg') && tab === 'meal') recalcMeal();
-    else if (cl && (cl.contains('fd') || cl.contains('bi') || cl.contains('tk') || cl.contains('ren'))) {}
+    else if (cl && (cl.contains('fd') || cl.contains('bi') || cl.contains('tk') || cl.contains('ren') || cl.contains('mdt'))) {}
     else render();
   }, () => { $('#view').innerHTML = '<div class="c mu">ডেটা পড়া যায়নি (লগইন বা Firebase সেটআপ চেক করুন)।</div>'; });
 }
@@ -314,8 +316,9 @@ async function save(act) {
     await b.commit();
   } catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
 }
+// চলমান মিলের সংখ্যা ও তারিখ সেভ, লগে লেখা হয় না
 async function saveCnt() {
-  try { await setDoc(offRef, {cnt: CNT}); }
+  try { await setDoc(offRef, {cnt: CNT, date: MDATE}); }
   catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
 }
 async function delLogs() {
@@ -401,6 +404,29 @@ function recalcEgg() {
   r.rows.forEach(x => { const c = document.querySelector(`[data-bal="${x.ds}"]`); if (c) { c.textContent = x.bal; c.className = x.bal < 0 ? 'neg' : ''; } });
   const set = (id, val) => { const c = $(id); if (c) c.textContent = val; };
   set('#etb', r.tb); set('#etl', r.tl); set('#etn', r.tn); set('#etr', r.bal);
+}
+
+/* ---------- চলমান মিল → মিলে যোগ (যোগের পর চলমান মিল ১ এ ফিরবে) ---------- */
+async function addToMeal() {
+  if (!canWrite) return;
+  const d = MDATE;
+  if (!d || d < START || d > S.end) return alert('এই তারিখ চালু সময়কালের মধ্যে নেই');
+  if (!S.members.length) return alert('আগে সদস্য যোগ করুন');
+  if (!confirm(`${fmtD(d)} তারিখে চলমান মিলের সংখ্যা "মিল" ট্যাবে যোগ হবে, এবং চলমান মিল আবার ১ এ ফিরবে। নিশ্চিত?`)) return;
+  const dayObj = S.meals[d] = S.meals[d] || {};
+  S.members.forEach(m => {
+    const cur = {...mealObj(dayObj[m.id])};
+    let changed = false;
+    Object.keys(SLOT).forEach(k => {
+      const c = cntOf(m.id, k);
+      if (c > 0) { cur[k] = (cur[k] || 0) + c; changed = true; }
+    });
+    if (changed) dayObj[m.id] = cur;
+  });
+  CNT = {};
+  await save(null);
+  await saveCnt();
+  alert(`${fmtD(d)} তারিখে মিলে যোগ হয়েছে। চলমান মিল আবার ১ এ ফিরেছে।`);
 }
 
 /* ---------- ছবি ও PDF ---------- */
@@ -521,7 +547,7 @@ function render() {
 
   if (tab === 'list') {
     const items = OTHERS.filter(x => !((x[0] === 'log') && !canWrite) && !((x[0] === 'rcpt' || x[0] === 'mgr') && !isOwner));
-    v.innerHTML = `<div class="c">${items.map(x => `<button class="vb" data-go="${x[0]}">${x[1]}</button>`).join('')}</div>`;
+    v.innerHTML = `<div class="c">${items.map(x => `<button class="vb${lastSub === x[0] ? ' on' : ''}" data-go="${x[0]}">${x[1]}</button>`).join('')}</div>`;
     return;
   }
 
@@ -542,9 +568,11 @@ function render() {
     return;
   }
 
-  v.innerHTML = `<div class="c" style="padding:8px"><button class="s" data-go="list">বের হোন</button></div><div id="sub"></div>`;
+  const addBtn = (tab === 'today' && canWrite) ? '<button class="p" id="addm">মিলে যোগ</button>' : '';
+  v.innerHTML = `<div class="c" style="padding:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="g" data-go="list">বের হোন</button>${addBtn}</div><div id="sub"></div>`;
   v = $('#sub');
   const dis = canWrite ? '' : 'disabled', rng = `min="${START}" max="${S.end}"`;
+  if ($('#addm')) $('#addm').onclick = addToMeal;
 
   if (tab === 'meal') {
     const dm = S.meals[day] || {}, mc = mealTotals(), tot = Object.values(mc).reduce((a, b) => a + b, 0);
@@ -567,10 +595,14 @@ function render() {
     });
 
   } else if (tab === 'today') {
-    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">সংখ্যা লিখুন: ১ = একজন (ডিফল্ট), ০ = মিল বন্ধ, ২/৩ = অতিথিসহ মোট। এই অবস্থা তারিখ ছাড়া স্থায়ী থাকে, ম্যানেজার বা ওনার না বদলানো পর্যন্ত।${canWrite ? '' : ' বদলাতে ম্যানেজার হিসেবে লগইন করুন।'}</div>
+    v.innerHTML = `<div class="c">
+    <div class="f"><label class="mu">মিলে যোগ হবে যে তারিখে<br><input type="date" id="mdt" class="mdt" value="${MDATE}" ${dis} style="width:100%"></label></div>
+    <div class="mu" style="margin-bottom:8px">সংখ্যা লিখুন: ১ = একজন (ডিফল্ট), ০ = মিল বন্ধ, ২/৩ = অতিথিসহ মোট। "মিলে যোগ" চাপলে এই সংখ্যা মিল ট্যাবে যোগ হবে, আর চলমান মিল আবার ১ হবে।${canWrite ? '' : ' বদলাতে ম্যানেজার হিসেবে লগইন করুন।'}</div>
     <div class="sc"><table class="et"><tr><th>নাম</th>${Object.keys(SLOT).map(k => `<th>${SLOT[k]}</th>`).join('')}</tr>
     ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td>${Object.keys(SLOT).map(k => `<td><input type="number" min="0" step="1" inputmode="numeric" class="tk" data-id="${esc(m.id)}" data-k="${k}" value="${cntOf(m.id, k)}" ${dis}></td>`).join('')}</tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
     <tr><td><b>মোট</b></td><td><b id="cnt-b">${sumCnt('b')}</b></td><td><b id="cnt-l">${sumCnt('l')}</b></td><td><b id="cnt-n">${sumCnt('n')}</b></td></tr></table></div></div>`;
+    const dt = v.querySelector('#mdt');
+    if (dt) dt.onchange = () => { if (!dt.value) return; MDATE = dt.value; saveCnt(); };
     v.querySelectorAll('.tk').forEach(i => i.onchange = () => {
       let x = parseInt(i.value, 10); if (isNaN(x) || x < 0) x = 0;
       i.value = x;
@@ -591,10 +623,9 @@ function render() {
     v.querySelectorAll('.fd').forEach(i => i.onchange = () => {
       const d = i.dataset.d, k = i.dataset.k, val = i.value.trim();
       const f = S.food[d] = S.food[d] || {};
-      const old = f[k] || '';
       if (val) f[k] = val; else delete f[k];
       if (!Object.keys(f).length) delete S.food[d];
-      save(`খাবার | ${d} | ${{b:'সকাল', l:'দুপুর', n:'রাত'}[k]}: ${old || '-'} → ${val || '-'}`);
+      save(null);
     });
 
   } else if (tab === 'bazar') {
@@ -638,7 +669,7 @@ function render() {
       $('#bsv').onclick = () => {
         const arr = cur(); S.blist = S.blist || {};
         if (arr.length) S.blist[bd] = arr; else delete S.blist[bd];
-        bDraft = null; save(`বাজার লিস্ট | ${fmtD(bd)} | ${arr.length}টি আইটেম`);
+        bDraft = null; save(null);
       };
     }
 
@@ -799,31 +830,6 @@ function loginView(v) {
 }
 
 updRole(); render();
-  {
-  const _render2 = render;
-  render = function () {
-    _render2();
-    document.querySelectorAll('#sub').forEach(() => {});
-    document.querySelectorAll('#view .c button').forEach(b => {
-      if (b.textContent.trim() === 'বের হোন') {
-        b.style.background = '#2e7d32';
-        b.style.color = '#fff';
-        b.style.borderColor = '#2e7d32';
-      }
-    });
-    document.querySelectorAll('#view .vb, #view button.s, #view button.lb').forEach(b => {
-      if (b.textContent.trim() === 'বের হোন') return;
-      b.addEventListener('click', () => {
-        const grp = b.parentElement;
-        grp.querySelectorAll('.vb, button.s, button.lb').forEach(x => {
-          x.style.background = ''; x.style.color = ''; x.style.borderColor = '';
-        });
-        b.style.background = '#1e88e5'; b.style.color = '#fff'; b.style.borderColor = '#1e88e5';
-      }, {once: true});
-    });
-  };
-  render();
-  }
 </script>
 </body>
 </html>
