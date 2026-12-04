@@ -799,6 +799,31 @@ function loginView(v) {
 }
 
 updRole(); render();
+  {
+  const _render2 = render;
+  render = function () {
+    _render2();
+    document.querySelectorAll('#sub').forEach(() => {});
+    document.querySelectorAll('#view .c button').forEach(b => {
+      if (b.textContent.trim() === 'বের হোন') {
+        b.style.background = '#2e7d32';
+        b.style.color = '#fff';
+        b.style.borderColor = '#2e7d32';
+      }
+    });
+    document.querySelectorAll('#view .vb, #view button.s, #view button.lb').forEach(b => {
+      if (b.textContent.trim() === 'বের হোন') return;
+      b.addEventListener('click', () => {
+        const grp = b.parentElement;
+        grp.querySelectorAll('.vb, button.s, button.lb').forEach(x => {
+          x.style.background = ''; x.style.color = ''; x.style.borderColor = '';
+        });
+        b.style.background = '#1e88e5'; b.style.color = '#fff'; b.style.borderColor = '#1e88e5';
+      }, {once: true});
+    });
+  };
+  render();
+}
 </script>
 </body>
 </html>
