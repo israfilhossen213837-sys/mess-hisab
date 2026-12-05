@@ -205,11 +205,7 @@ function watchOff() {
         CNT = {}; const o = d.off || {};
         Object.keys(o).forEach(id => { CNT[id] = {}; Object.keys(o[id] || {}).forEach(k => { if (o[id][k]) CNT[id][k] = 0; }); });
       }
-      if (tab === 'today') {
-        // ঘরে লেখার সময় পেজ নতুন করে আঁকা হয় না, তাই কিবোর্ড/ফোকাস হারায় না
-        const a = document.activeElement, cl = a && a.classList;
-        if (cl && (cl.contains('tk') || cl.contains('mdt'))) recalcCnt(); else render();
-      }
+      if (tab === 'today') render();
     },
     () => { CNT = {}; MDATE = today(); });
 }
@@ -336,32 +332,39 @@ async function delLogs() {
   } catch (e) { alert('লগ মুছতে পারেনি: ' + (e.code || '')); }
 }
 
+/* ---------- ব্যাকআপ (শুধু ওনার, লগ ছাড়া) ---------- */
+async function makeBackup() {
+  const msg = $('#bkmsg');
+  if (!isOwner) return alert('শুধু ওনার এটা করতে পারেন');
+  try {
+    if (msg) msg.textContent = 'ব্যাকআপ তৈরি হচ্ছে…';
+    const snap = await getDocs(collection(fs, 'months'));
+    const months = {};
+    snap.docs.forEach(d => { months[d.id] = d.data(); });
+    const config = {};
+    for (const [k, r] of [['managers', doc(fs, 'config', 'managers')], ['current', curRef], ['mealOff', offRef]]) {
+      const s = await getDoc(r); if (s.exists()) config[k] = s.data();
+    }
+    const out = {exportedAt: new Date().toISOString(), months, config};
+    const blob = new Blob([JSON.stringify(out, null, 2)], {type: 'application/json'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = `mess-backup_${today()}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    if (msg) msg.textContent = 'ব্যাকআপ ডাউনলোড শুরু হয়েছে। ফোনের Downloads ফোল্ডারে দেখুন।';
+  } catch (e) { if (msg) msg.textContent = 'ব্যাকআপ তৈরি হয়নি: ' + (e.message || e); }
+}
+
 /* ---------- হিসাব ---------- */
 const nm = id => (S.members.find(m => m.id === id) || {name: '?'}).name;
 const nmN = id => { const i = S.members.findIndex(m => m.id === id); return i < 0 ? '?' : `${i + 1}. ${S.members[i].name}`; };
 const opts = () => S.members.map((m, i) => `<option value="${esc(m.id)}">${i + 1}. ${esc(m.name)}</option>`).join('');
 
-// null মানে ঘর ফাঁকা (রিসেটের পর), হিসাবে ০ ধরা হয়
 const cntOf = (id, k) => {
   const v = CNT[id] && CNT[id][k];
-  if (v === null) return 0;
   return typeof v === 'number' ? v : 1;
 };
-// ইনপুট ঘরে দেখানোর জন্য: null হলে ফাঁকা, না হলে সংখ্যা
-const rawCnt = (id, k) => {
-  const v = CNT[id] && CNT[id][k];
-  return v === null ? '' : cntOf(id, k);
-};
 const sumCnt = k => S.members.reduce((a, m) => a + cntOf(m.id, k), 0);
-
-// চলমান মিল ট্যাবে পেজ না আঁকে শুধু মান ও মোট আপডেট (যে ঘরে কার্সার আছে সেটা ছোঁয়া হয় না)
-function recalcCnt() {
-  document.querySelectorAll('.tk').forEach(i => {
-    if (i !== document.activeElement) i.value = rawCnt(i.dataset.id, i.dataset.k);
-  });
-  const d = $('#mdt'); if (d && d !== document.activeElement && MDATE) d.value = MDATE;
-  ['b', 'l', 'n'].forEach(kk => { const c = $(`#cnt-${kk}`); if (c) c.textContent = sumCnt(kk); });
-}
 
 function mealTotals() {
   const mc = {}; S.members.forEach(m => mc[m.id] = 0);
@@ -410,23 +413,26 @@ function recalcMeal() {
   S.members.forEach(m => { const c = document.querySelector(`[data-mt="${m.id}"]`); if (c) c.textContent = num(mc[m.id]); });
   const c = $('#mtt'); if (c) c.textContent = num(Object.values(mc).reduce((a, b) => a + b, 0));
 }
+
+// ডিম: ক্রয় (b), সকালে খাওয়া (m), দুপুর (l), রাত (n)
 function eggRows() {
-  let bal = 0, tb = 0, tl = 0, tn = 0; const rows = [];
+  let bal = 0, tb = 0, tm = 0, tl = 0, tn = 0; const rows = [];
   dateList(START, S.end).forEach(ds => {
     const e0 = S.eggs[ds], e = (e0 && typeof e0 === 'object') ? e0 : {}, [, m, d] = ds.split('-');
-    bal += (e.b || 0) - (e.l || 0) - (e.n || 0); tb += e.b || 0; tl += e.l || 0; tn += e.n || 0;
+    bal += (e.b || 0) - (e.m || 0) - (e.l || 0) - (e.n || 0);
+    tb += e.b || 0; tm += e.m || 0; tl += e.l || 0; tn += e.n || 0;
     rows.push({ds, label: `${d}/${m}`, e, bal});
   });
-  return {rows, tb, tl, tn, bal};
+  return {rows, tb, tm, tl, tn, bal};
 }
 function recalcEgg() {
   const r = eggRows();
   r.rows.forEach(x => { const c = document.querySelector(`[data-bal="${x.ds}"]`); if (c) { c.textContent = x.bal; c.className = x.bal < 0 ? 'neg' : ''; } });
   const set = (id, val) => { const c = $(id); if (c) c.textContent = val; };
-  set('#etb', r.tb); set('#etl', r.tl); set('#etn', r.tn); set('#etr', r.bal);
+  set('#etb', r.tb); set('#etm', r.tm); set('#etl', r.tl); set('#etn', r.tn); set('#etr', r.bal);
 }
 
-/* ---------- চলমান মিল → মিলে যোগ (যোগের পর সবার চলমান মিল ফাঁকা/০, অর্থাৎ সবাই বন্ধ) ---------- */
+/* ---------- চলমান মিল → মিলে যোগ (যোগের পর সবার চলমান মিল ০, অর্থাৎ সবাই বন্ধ) ---------- */
 async function addToMeal() {
   if (!canWrite) return;
   const d = MDATE;
@@ -443,9 +449,8 @@ async function addToMeal() {
     });
     if (changed) dayObj[m.id] = cur;
   });
-  // যোগের পর সবার চলমান মিল ফাঁকা (null) হবে, ঘরে ধূসর ০ প্লেসহোল্ডার দেখাবে
   const zero = {};
-  S.members.forEach(m => { zero[m.id] = {b: null, l: null, n: null}; });
+  S.members.forEach(m => { zero[m.id] = {b: 0, l: 0, n: 0}; });
   CNT = zero;
   await save(null);
   await saveCnt();
@@ -585,7 +590,7 @@ function render() {
     <div class="c sc"><table><tr><th>নাম</th><th>মিল</th><th>খরচ</th><th>জমা</th><th>পাওনা/দেনা</th></tr>
     ${rowsHtml || '<tr><td colspan="5" class="mu">আগে "সদস্য" ট্যাবে নাম যোগ করুন</td></tr>'}</table>
     <div class="mu" style="margin-top:8px">+ মানে মেস থেকে ফেরত পাবে, − মানে আরও দিতে হবে। নামে চাপলে বিস্তারিত দেখবেন।</div></div>
-    <div class="c">🥚 ডিম: ক্রয় <b>${g.tb}</b> টি, খাওয়া <b>${g.tl + g.tn}</b> টি, অবশিষ্ট <b>${g.bal}</b> টি</div>`;
+    <div class="c">🥚 ডিম: ক্রয় <b>${g.tb}</b> টি, খাওয়া <b>${g.tm + g.tl + g.tn}</b> টি, অবশিষ্ট <b>${g.bal}</b> টি</div>`;
     v.querySelectorAll('.nm').forEach(td => td.onclick = () => { SEL = SEL === td.dataset.id ? null : td.dataset.id; render(); });
     v.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { SEL = null; render(); });
     return;
@@ -599,7 +604,7 @@ function render() {
 
   if (tab === 'meal') {
     const dm = S.meals[day] || {}, mc = mealTotals(), tot = Object.values(mc).reduce((a, b) => a + b, 0);
-    const inp = (id, k) => `<input type="number" min="0" step="0.5" inputmode="decimal" enterkeyhint="next" class="eg" data-m="${esc(id)}" data-k="${k}" value="${mealObj(dm[id])[k] ?? ''}" placeholder="0" ${dis}>`;
+    const inp = (id, k) => `<input type="number" min="0" step="0.5" inputmode="decimal" class="eg" data-m="${esc(id)}" data-k="${k}" value="${mealObj(dm[id])[k] ?? ''}" placeholder="0" ${dis}>`;
     v.innerHTML = `<div class="c"><div class="f"><label class="mu">তারিখ<br><input type="date" id="dd" value="${day}" ${rng} style="width:100%"></label></div>
     <div class="sc"><table class="et"><tr><th>নাম</th><th>সকাল</th><th>দুপুর</th><th>রাত</th><th>সর্বমোট</th></tr>
     ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td><td>${inp(m.id, 'b')}</td><td>${inp(m.id, 'l')}</td><td>${inp(m.id, 'n')}</td><td><b data-mt="${esc(m.id)}">${num(mc[m.id])}</b></td></tr>`).join('') || '<tr><td colspan="5" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
@@ -622,24 +627,23 @@ function render() {
     <div class="f"><label class="mu">মিলে যোগ হবে যে তারিখে<br><input type="date" id="mdt" class="mdt" value="${MDATE}" ${dis} style="width:100%"></label></div>
     <div class="mu" style="margin-bottom:8px">সংখ্যা লিখুন: ১ = একজন (ডিফল্ট), ০ = মিল বন্ধ, ২/৩ = অতিথিসহ মোট। "মিলে যোগ" চাপলে এই সংখ্যা মিল ট্যাবে যোগ হবে, এবং সবার চলমান মিল বন্ধ (০) হবে।${canWrite ? '' : ' বদলাতে ম্যানেজার হিসেবে লগইন করুন।'}</div>
     <div class="sc"><table class="et"><tr><th>নাম</th>${Object.keys(SLOT).map(k => `<th>${SLOT[k]}</th>`).join('')}</tr>
-    ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td>${Object.keys(SLOT).map(k => `<td><input type="number" min="0" step="1" inputmode="numeric" enterkeyhint="next" class="tk" data-id="${esc(m.id)}" data-k="${k}" value="${rawCnt(m.id, k)}" placeholder="0" ${dis}></td>`).join('')}</tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
+    ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td>${Object.keys(SLOT).map(k => `<td><input type="number" min="0" step="1" inputmode="numeric" class="tk" data-id="${esc(m.id)}" data-k="${k}" value="${cntOf(m.id, k)}" ${dis}></td>`).join('')}</tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
     <tr><td><b>মোট</b></td><td><b id="cnt-b">${sumCnt('b')}</b></td><td><b id="cnt-l">${sumCnt('l')}</b></td><td><b id="cnt-n">${sumCnt('n')}</b></td></tr></table></div></div>`;
     const dt = v.querySelector('#mdt');
     if (dt) dt.onchange = () => { if (!dt.value) return; MDATE = dt.value; saveCnt(); };
     v.querySelectorAll('.tk').forEach(i => i.onchange = () => {
-      let x = parseInt(i.value, 10);
-      if (isNaN(x)) x = null; else if (x < 0) x = 0;
-      i.value = x === null ? '' : x;
+      let x = parseInt(i.value, 10); if (isNaN(x) || x < 0) x = 0;
+      i.value = x;
       const id = i.dataset.id, k = i.dataset.k;
       CNT[id] = {...(CNT[id] || {}), [k]: x};
-      recalcCnt();
       saveCnt();
+      ['b', 'l', 'n'].forEach(kk => { const c = $(`#cnt-${kk}`); if (c) c.textContent = sumCnt(kk); });
     });
 
   } else if (tab === 'food') {
     const cell = (ds, k) => {
       const t = (S.food[ds] || {})[k] || '';
-      return canWrite ? `<input type="text" enterkeyhint="next" class="fd" data-d="${ds}" data-k="${k}" value="${esc(t)}" placeholder="-">` : (esc(t) || '<span class="mu">-</span>');
+      return canWrite ? `<input type="text" class="fd" data-d="${ds}" data-k="${k}" value="${esc(t)}" placeholder="-">` : (esc(t) || '<span class="mu">-</span>');
     };
     v.innerHTML = `<div class="c sc"><table class="fdt"><tr><th>তারিখ</th><th>সকাল</th><th>দুপুর</th><th>রাত</th></tr>
     ${dateList(START, S.end).map(ds => `<tr><td>${ds.slice(8)}/${ds.slice(5, 7)}</td><td>${cell(ds, 'b')}</td><td>${cell(ds, 'l')}</td><td>${cell(ds, 'n')}</td></tr>`).join('')}</table>
@@ -725,11 +729,11 @@ function render() {
 
   } else if (tab === 'egg') {
     const r = eggRows();
-    const inp = (ds, k, e) => `<input type="number" min="0" step="1" inputmode="numeric" enterkeyhint="next" class="eg" data-d="${ds}" data-k="${k}" value="${e[k] ?? ''}" ${dis}>`;
-    v.innerHTML = `<div class="c sc"><table class="et"><tr><th>তারিখ</th><th>ক্রয়কৃত ডিম</th><th>দুপুর</th><th>রাত</th><th>অবশিষ্ট</th></tr>
-    ${r.rows.map(x => `<tr><td>${x.label}</td><td>${inp(x.ds, 'b', x.e)}</td><td>${inp(x.ds, 'l', x.e)}</td><td>${inp(x.ds, 'n', x.e)}</td><td data-bal="${x.ds}" class="${x.bal < 0 ? 'neg' : ''}">${x.bal}</td></tr>`).join('')}
-    <tr><td><b>মোট</b></td><td><b id="etb">${r.tb}</b></td><td><b id="etl">${r.tl}</b></td><td><b id="etn">${r.tn}</b></td><td><b id="etr">${r.bal}</b></td></tr></table>
-    <div class="mu" style="margin-top:8px">অবশিষ্ট = আগের অবশিষ্ট + ক্রয় − দুপুর − রাত।${canWrite ? '' : ' লিখতে ম্যানেজার হিসেবে লগইন করুন।'}</div></div>`;
+    const inp = (ds, k, e) => `<input type="number" min="0" step="1" inputmode="numeric" class="eg" data-d="${ds}" data-k="${k}" value="${e[k] ?? ''}" ${dis}>`;
+    v.innerHTML = `<div class="c sc"><table class="et"><tr><th>তারিখ</th><th>ক্রয়কৃত ডিম</th><th>সকাল</th><th>দুপুর</th><th>রাত</th><th>অবশিষ্ট</th></tr>
+    ${r.rows.map(x => `<tr><td>${x.label}</td><td>${inp(x.ds, 'b', x.e)}</td><td>${inp(x.ds, 'm', x.e)}</td><td>${inp(x.ds, 'l', x.e)}</td><td>${inp(x.ds, 'n', x.e)}</td><td data-bal="${x.ds}" class="${x.bal < 0 ? 'neg' : ''}">${x.bal}</td></tr>`).join('')}
+    <tr><td><b>মোট</b></td><td><b id="etb">${r.tb}</b></td><td><b id="etm">${r.tm}</b></td><td><b id="etl">${r.tl}</b></td><td><b id="etn">${r.tn}</b></td><td><b id="etr">${r.bal}</b></td></tr></table>
+    <div class="mu" style="margin-top:8px">অবশিষ্ট = আগের অবশিষ্ট + ক্রয় − সকাল − দুপুর − রাত।${canWrite ? '' : ' লিখতে ম্যানেজার হিসেবে লগইন করুন।'}</div></div>`;
     v.querySelectorAll('.eg').forEach(i => i.onchange = () => {
       const d = i.dataset.d, k = i.dataset.k, x = parseInt(i.value, 10);
       if (!S.eggs[d] || typeof S.eggs[d] !== 'object') S.eggs[d] = {};
@@ -737,7 +741,7 @@ function render() {
       if (isNaN(x) || x <= 0) delete e[k]; else e[k] = x;
       if (!Object.keys(e).length) delete S.eggs[d];
       recalcEgg();
-      save(`ডিম | ${d} | ${{b:'ক্রয়', l:'দুপুর', n:'রাত'}[k]}: ${old} → ${e[k] || 0}`);
+      save(`ডিম | ${d} | ${{b:'ক্রয়', m:'সকাল', l:'দুপুর', n:'রাত'}[k]}: ${old} → ${e[k] || 0}`);
     });
 
   } else if (tab === 'mem') {
@@ -805,9 +809,13 @@ function render() {
     v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}<br>অন্য সময়কালের রিসিট চাইলে ওপরের ড্রপডাউন থেকে সময়কাল বেছে নিন।</div>
     <div class="f"><button class="p" id="r1">দেনা পাওনা</button><button class="p" id="r2">লগ</button></div>
     <div class="mu">বোতাম চাপলে PDF তৈরি হয়ে ডাউনলোড হবে। শুধু ওনার এটা করতে পারেন।</div>
-    <div id="rmsg" class="mu" style="margin-top:8px"></div></div>`;
+    <div id="rmsg" class="mu" style="margin-top:8px"></div></div>
+    <div class="c"><div class="mu" style="margin-bottom:8px">সব মাসের হিসাব ও সেটিংস একটা JSON ফাইলে ব্যাকআপ নিন। লগ এতে থাকবে না।</div>
+    <button class="p" id="bk">ব্যাকআপ ডাউনলোড (JSON)</button>
+    <div id="bkmsg" class="mu" style="margin-top:8px"></div></div>`;
     $('#r1').onclick = () => makePdf('debt');
     $('#r2').onclick = () => makePdf('log');
+    $('#bk').onclick = makeBackup;
 
   } else if (tab === 'mgr') {
     v.innerHTML = `<div class="c"><div class="f"><input id="me" type="email" placeholder="নতুন ম্যানেজারের ইমেইল"></div><button class="p" id="mad">ম্যানেজার যোগ</button>
