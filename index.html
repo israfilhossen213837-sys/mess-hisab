@@ -854,6 +854,43 @@ function loginView(v) {
   };
   $('#fp').onclick = () => { const e = $('#le').value.trim(); if (e) sendPasswordResetEmail(auth, e).then(() => alert('রিসেট ইমেইল পাঠানো হয়েছে')); else alert('আগে ইমেইল লিখুন'); };
 }
+  {
+  const _renderS = render;
+  const Q = {sum: '', dep: ''};
+  const bar = (kind, box, table) => {
+    if (box.querySelector('#srch-' + kind)) return;
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'margin-bottom:8px';
+    wrap.innerHTML = `<input id="srch-${kind}" placeholder="নাম খুঁজুন…" style="width:100%">`;
+    box.insertBefore(wrap, table);
+    const inp = wrap.querySelector('input');
+    inp.value = Q[kind];
+    const apply = () => {
+      const q = (Q[kind] || '').trim().toLowerCase();
+      let prevShow = true;
+      table.querySelectorAll('tr').forEach(tr => {
+        const td = tr.querySelector('td');
+        if (!td) return;
+        if (tr.classList.contains('det')) { tr.style.display = prevShow ? '' : 'none'; return; }
+        const show = !q || td.textContent.toLowerCase().includes(q);
+        tr.style.display = show ? '' : 'none';
+        prevShow = show;
+      });
+    };
+    inp.oninput = () => { Q[kind] = inp.value; apply(); };
+    apply();
+  };
+  render = function () {
+    _renderS();
+    if (!user || !user.emailVerified) return;
+    if (document.querySelector('#view .big')) {
+      const t = document.querySelector('#view .c.sc table:not(.dp)');
+      if (t) bar('sum', t.parentElement, t);
+    }
+    const d = document.querySelector('table.dp');
+    if (d && d.parentElement) bar('dep', d.parentElement, d);
+  };
+          }
 
 updRole(); render();
 </script>
