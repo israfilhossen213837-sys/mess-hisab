@@ -891,6 +891,31 @@ function loginView(v) {
     if (d && d.parentElement) bar('dep', d.parentElement, d);
   };
           }
+  {
+  const _renderD = render;
+  render = function () {
+    _renderD();
+    if (!user || !user.emailVerified) return;
+    const sel = document.querySelector('#aw');
+    if (!sel || sel.dataset.sx) return;
+    sel.dataset.sx = '1';
+    const all = [...sel.options].map(o => ({value: o.value, text: o.textContent}));
+    const q = document.createElement('input');
+    q.id = 'dep-q';
+    q.placeholder = 'সদস্যের নাম খুঁজুন…';
+    q.style.cssText = 'width:100%;margin-bottom:6px';
+    sel.parentElement.parentElement.insertBefore(q, sel.parentElement);
+    const fill = txt => {
+      const t = (txt || '').trim().toLowerCase();
+      const keep = all.filter(o => !t || o.text.toLowerCase().includes(t));
+      const cur = sel.value;
+      sel.innerHTML = keep.map(o => `<option value="${o.value}">${o.text}</option>`).join('');
+      if (keep.some(o => o.value === cur)) sel.value = cur;
+    };
+    q.oninput = () => fill(q.value);
+  };
+  render();
+  }
 
 updRole(); render();
 </script>
