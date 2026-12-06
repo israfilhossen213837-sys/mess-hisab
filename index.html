@@ -1036,6 +1036,21 @@ function loginView(v) {
 }
 
 updRole(); render();
+  {
+  const showOffline = () => {
+    if (navigator.onLine) return;
+    const v = document.querySelector('#view');
+    if (v) v.innerHTML = `<div class="c" style="text-align:center;padding:30px 16px">
+      <div style="font-size:18px;font-weight:700;margin-bottom:10px">বড় ভাই আপনার মনে হয় MB শেষ হয়ে গেছে</div>
+      <div class="mu">ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।</div>
+      <button class="p" style="margin-top:14px" onclick="location.reload()">আবার চেষ্টা করুন</button>
+    </div>`;
+    const t = document.querySelector('#tabs'); if (t) t.style.display = 'none';
+  };
+  window.addEventListener('offline', showOffline);
+  window.addEventListener('online', () => location.reload());
+  if (!navigator.onLine) showOffline();
+}
 </script>
 </body>
 </html>
