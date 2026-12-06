@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="bn"> 
+<html lang="bn">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -125,12 +125,11 @@ const OTHERS = [['meal','মিল'],['today','চলমান মিল'],['foo
 let tab = 'sum', lastSub = '', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
 let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [], CNT = {}, MDATE = '', SEL = null, EDIT = null, QS = '';
 let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [], authReady = false;
-let ACC = null;          // null = যাচাই চলছে, true = অনুমোদিত, false = অনুমোদন বাকি
+let ACC = null;
 let REQS = [], ALLOWED_LIST = [];
 const dflt = () => { const t = today(); return (t >= START && t <= S.end) ? t : START; };
 
 /* ---------- অনুমোদন ---------- */
-// ব্যবহারকারী হিসাব পড়তে পারে কিনা: curRef পড়তে পারলে অনুমোদিত
 async function checkAllowed() {
   try { await getDoc(curRef); return true; }
   catch (e) { return e.code !== 'permission-denied'; }
@@ -203,7 +202,7 @@ async function allowAdd(e) {
   } catch (err) { alert('অনুমোদিত তালিকায় যোগ হয়নি: ' + (err.code || '')); }
 }
 
-/* ---------- নাম খোঁজা (সারাংশ ও জমা, একটিমাত্র ঘর) ---------- */
+/* ---------- নাম খোঁজা (সারাংশ, জমা, চলমান মিল: একটিমাত্র ঘর) ---------- */
 function applyQ() {
   const t = (QS || '').trim().toLowerCase();
   const sumTb = $('#sumtb');
@@ -215,6 +214,13 @@ function applyQ() {
       tr.style.display = show ? '' : 'none';
       const nx = tr.nextElementSibling;
       if (nx && nx.classList.contains('det') && !show) nx.style.display = 'none';
+    });
+  }
+  const todTb = $('#todtb');
+  if (todTb) {
+    todTb.querySelectorAll('tr').forEach(tr => {
+      const td = tr.querySelector('td.dn'); if (!td) return;
+      tr.style.display = !t || td.textContent.toLowerCase().includes(t) ? '' : 'none';
     });
   }
   const sel = $('#aw');
@@ -322,7 +328,9 @@ function watchOff() {
       }
       if (tab === 'today') {
         const a = document.activeElement, cl = a && a.classList;
-        if (cl && (cl.contains('tk') || cl.contains('mdt'))) recalcCnt(); else render();
+        if (cl && (cl.contains('tk') || cl.contains('mdt'))) recalcCnt();
+        else if (cl && cl.contains('qs')) {}
+        else render();
       }
     },
     () => { CNT = {}; MDATE = today(); });
@@ -571,7 +579,7 @@ function recalcEgg() {
   set('#etb', r.tb); set('#etm', r.tm); set('#etl', r.tl); set('#etn', r.tn); set('#etr', r.bal);
 }
 
-/* ---------- চলমান মিল → মিলে যোগ ---------- */
+/* ---------- চলমান মিল → মিলে যোগ (যোগের পর সবার চলমান মিল ফাঁকা/০, অর্থাৎ সবাই বন্ধ) ---------- */
 async function addToMeal() {
   if (!canWrite) return;
   const d = MDATE;
@@ -769,8 +777,9 @@ function render() {
     v.innerHTML = `<div class="c">
     <div class="f"><label class="mu">মিলে যোগ হবে যে তারিখে<br><input type="date" id="mdt" class="mdt" value="${MDATE}" ${dis} style="width:100%"></label></div>
     <div class="mu" style="margin-bottom:8px">সংখ্যা লিখুন: ১ = একজন (ডিফল্ট), ০ = মিল বন্ধ, ২/৩ = অতিথিসহ মোট। "মিলে যোগ" চাপলে এই সংখ্যা মিল ট্যাবে যোগ হবে, এবং সবার চলমান মিল বন্ধ (০) হবে।${canWrite ? '' : ' বদলাতে ম্যানেজার হিসেবে লগইন করুন।'}</div>
-    <div class="sc"><table class="et"><tr><th>নাম</th>${Object.keys(SLOT).map(k => `<th>${SLOT[k]}</th>`).join('')}</tr>
-    ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td>${Object.keys(SLOT).map(k => `<td><input type="number" min="0" step="1" inputmode="numeric" enterkeyhint="next" class="tk" data-id="${esc(m.id)}" data-k="${k}" value="${rawCnt(m.id, k)}" placeholder="0" ${dis}></td>`).join('')}</tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
+    <input id="qs" value="${esc(QS)}" placeholder="সদস্যের নাম খুঁজুন…" style="width:100%;margin-bottom:8px">
+    <div class="sc"><table class="et" id="todtb"><tr><th>নাম</th>${Object.keys(SLOT).map(k => `<th>${SLOT[k]}</th>`).join('')}</tr>
+    ${S.members.map((m, i) => `<tr><td class="dn">${i + 1}. ${esc(m.name)}</td>${Object.keys(SLOT).map(k => `<td><input type="number" min="0" step="1" inputmode="numeric" enterkeyhint="next" class="tk" data-id="${esc(m.id)}" data-k="${k}" value="${rawCnt(m.id, k)}" placeholder="0" ${dis}></td>`).join('')}</tr>`).join('') || '<tr><td colspan="4" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
     <tr><td><b>মোট</b></td><td><b id="cnt-b">${sumCnt('b')}</b></td><td><b id="cnt-l">${sumCnt('l')}</b></td><td><b id="cnt-n">${sumCnt('n')}</b></td></tr></table></div></div>`;
     const dt = v.querySelector('#mdt');
     if (dt) dt.onchange = () => { if (!dt.value) return; MDATE = dt.value; saveCnt(); };
@@ -783,6 +792,7 @@ function render() {
       recalcCnt();
       saveCnt();
     });
+    attachQ();
 
   } else if (tab === 'food') {
     const cell = (ds, k) => {
