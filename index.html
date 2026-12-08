@@ -68,6 +68,26 @@ th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-s
 <div class="mbi">Made by Israfil</div>
 
 <script type="module">
+// কোথাও ত্রুটি হলে স্ক্রিনে বার্তা দেখাবে, যাতে কারণ জানা যায়
+function showErr(msg) {
+  const v = document.querySelector('#view');
+  if (!v) return;
+  v.innerHTML = '';
+  const box = document.createElement('div');
+  box.className = 'c';
+  box.style.color = '#b3392f';
+  box.textContent = 'ত্রুটি: ' + msg;
+  v.appendChild(box);
+}
+window.addEventListener('error', e => showErr(e.message || 'অজানা ত্রুটি'));
+window.addEventListener('unhandledrejection', e => showErr((e.reason && (e.reason.message || e.reason.code)) || 'অজানা ত্রুটি'));
+
+// localStorage ব্যর্থ হলেও অ্যাপ যেন না থামে
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+};
+
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendEmailVerification,signOut,sendPasswordResetEmail} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {getFirestore,doc,getDoc,setDoc,deleteDoc,onSnapshot,getDocs,collection,query,orderBy,where,serverTimestamp,writeBatch} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -123,13 +143,13 @@ const OTHERS = [['meal','মিল'],['today','চলমান মিল'],['foo
 let tab = 'sum', lastSub = '', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
 let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [], CNT = {}, MDATE = '', SEL = null, EDIT = null, QS = '';
 let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [], authReady = false;
+// ACC: null = যাচাই চলছে, true = অনুমোদিত, false = অনুমোদন বাকি, 'err' = সংযোগে সমস্যা
 let ACC = null;
 let REQS = [], ALLOWED_LIST = [];
-let MENU = null;            // 'settings' বা 'sub' (সেটিংয়ের ভেতরের পাতা)
-let THEME = localStorage.getItem('theme') || 'auto';
+let THEME = store.get('theme') || 'auto';
 const dflt = () => { const t = today(); return (t >= START && t <= S.end) ? t : START; };
 
-/* ---------- থিম (ডার্ক মোড) ---------- */
+/* ---------- থিম ---------- */
 function applyTheme() {
   document.body.classList.remove('dark', 'auto');
   if (THEME === 'dark') document.body.classList.add('dark');
@@ -137,15 +157,18 @@ function applyTheme() {
 }
 applyTheme();
 
-/* ---------- অনুমোদন ---------- */
-async function checkAllowed() {
-  try { await getDoc(curRef); return true; }
-  catch (e) { return e.code !== 'permission-denied'; }
+/* ---------- অনুমোদন যাচাই ---------- */
+// অনুমতি আছে: true, অনুমতি নেই (Rules বন্ধ করেছে): false, সংযোগ/অন্য সমস্যা: 'err'
+async function probeAccess() {
+  try { await withTimeout(getDoc(curRef), 10000); return true; }
+  catch (e) { return (e && e.code === 'permission-denied') ? false : 'err'; }
 }
 async function refreshAcc() {
-  ACC = await checkAllowed();
+  ACC = null;
+  render();
+  ACC = await probeAccess();
   tab = 'sum';
-  if (ACC) startData();
+  if (ACC === true) startData();
   updRole();
   render();
 }
@@ -166,6 +189,11 @@ function pendingView(v) {
   <button class="p" id="rq">অনুমোদনের অনুরোধ পাঠান</button> <button class="s" id="rc">আবার চেক করুন</button></div>`;
   $('#rq').onclick = sendReq;
   $('#rc').onclick = refreshAcc;
+}
+function errView(v) {
+  v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:10px">ইন্টারনেট সংযোগ বা সার্ভারে সমস্যা হচ্ছে। সংযোগ দেখে আবার চেষ্টা করুন।</div>
+  <button class="p" id="rt">আবার চেষ্টা করুন</button></div>`;
+  $('#rt').onclick = refreshAcc;
 }
 async function loadReqs() {
   try {
@@ -261,7 +289,7 @@ function paintTabs() {
 }
 const goHandler = e => {
   const b = e.target.closest('[data-go]'); if (!b) return;
-  tab = b.dataset.go; EDIT = null; MENU = null;
+  tab = b.dataset.go; EDIT = null;
   if (tab !== 'list' && tab !== 'sum') lastSub = tab;
   if (tab === 'log') watchLogs();
   if (tab === 'req') { loadReqs(); return; }
@@ -270,7 +298,7 @@ const goHandler = e => {
 $('#tabs').onclick = goHandler;
 $('#view').onclick = goHandler;
 
-/* ---------- ⋮ মেনু (লগআউট ও সেটিং) ---------- */
+/* ---------- ⋮ মেনু (সেটিং ও লগআউট) ---------- */
 function paintDots() {
   const box = $('#dbox');
   if (!user) { box.innerHTML = ''; return; }
@@ -281,12 +309,12 @@ function paintDots() {
       <button id="logoutbtn" style="display:block;width:100%;text-align:left;background:none;border:0;color:var(--bad);padding:10px 12px">লগআউট</button>
     </div></div>`;
   $('#dotbtn').onclick = e => { e.stopPropagation(); const m = $('#menu'); m.style.display = m.style.display === 'none' ? 'block' : 'none'; };
-  $('#setbtn').onclick = () => { $('#menu').style.display = 'none'; MENU = 'settings'; tab = 'settings'; render(); };
+  $('#setbtn').onclick = () => { $('#menu').style.display = 'none'; tab = 'settings'; render(); };
   $('#logoutbtn').onclick = async () => { $('#menu').style.display = 'none'; await signOut(auth); };
 }
 document.addEventListener('click', () => { const m = $('#menu'); if (m) m.style.display = 'none'; });
 
-/* ---------- সময়কাল (সেটিংয়ে থাকবে) ---------- */
+/* ---------- সময়কাল ---------- */
 $('#st').onchange = async () => {
   const v = $('#st').value; if (!v) return;
   if (canWrite) {
@@ -388,19 +416,26 @@ function stopData() {
 
 onAuthStateChanged(auth, async u => {
   user = u; authReady = true;
-  if (u && !u.emailVerified) {
-    try { await withTimeout(u.reload(), 8000); await u.getIdToken(true); } catch (e) {}
-    user = auth.currentUser;
-  }
-  watchMgr();
-  if (user && user.emailVerified) {
-    ACC = await checkAllowed();
-    tab = 'sum';
-    updRole();
-    if (ACC) startData();
-  } else {
-    ACC = null;
-    stopData();
+  try {
+    if (u && !u.emailVerified) {
+      try { await withTimeout(u.reload(), 8000); await u.getIdToken(true); } catch (e) {}
+      user = auth.currentUser;
+    }
+    watchMgr();
+    if (user && user.emailVerified) {
+      ACC = null;
+      render();
+      ACC = await probeAccess();
+      tab = 'sum';
+      updRole();
+      if (ACC === true) startData();
+    } else {
+      ACC = null;
+      stopData();
+      updRole();
+    }
+  } catch (e) {
+    ACC = 'err';
     updRole();
   }
   render();
@@ -569,6 +604,7 @@ function recalcMeal() {
   S.members.forEach(m => { const c = document.querySelector(`[data-mt="${m.id}"]`); if (c) c.textContent = num(mc[m.id]); });
   const c = $('#mtt'); if (c) c.textContent = num(Object.values(mc).reduce((a, b) => a + b, 0));
 }
+// ডিম: b = ক্রয়, m = সকাল, l = দুপুর, n = রাত
 function eggRows() {
   let bal = 0, tb = 0, tm = 0, tl = 0, tn = 0; const rows = [];
   dateList(START, S.end).forEach(ds => {
@@ -734,16 +770,16 @@ function settingsView(v) {
   <div class="c"><div class="r"><b>ডার্ক মোড</b><span class="mu">বর্তমান: ${cur}</span></div>
     <div class="f" style="margin:8px 0 0"><button class="lb${THEME==='light'?' on':''}" data-th="light">লাইট</button><button class="lb${THEME==='dark'?' on':''}" data-th="dark">ডার্ক</button><button class="lb${THEME==='auto'?' on':''}" data-th="auto">সিস্টেম</button></div></div>
   <div class="c"><div class="r" style="border:0"><b>তারিখ পরিবর্তন</b></div>
-    ${canWrite ? `<div class="f" style="margin-top:8px"><label class="mu">শুরু<br><input type="date" id="st2" value="${START}" style="width:100%"></label><label class="mu">শেষ<br><input type="date" id="en2" value="${S.end}" ${canWrite ? '' : 'disabled'} style="width:100%"></label></div>
+    ${canWrite ? `<div class="f" style="margin-top:8px"><label class="mu">শুরু<br><input type="date" id="st2" value="${START}" style="width:100%"></label><label class="mu">শেষ<br><input type="date" id="en2" value="${S.end}" style="width:100%"></label></div>
     <div class="mu">চালু সময়কাল পরিবর্তন করতে এখানে তারিখ বদলান। বদলালে সেটি সবার জন্য চালু হবে।</div>`
     : `<div class="mu" style="margin-top:6px">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}। বদলাতে ম্যানেজার বা ওনার হিসেবে লগইন করুন।</div>`}
     <div class="f" style="margin-top:8px"><select id="per2" style="width:100%"></select></div></div>
   <div class="c"><div class="r" style="border:0"><b>সেবা</b></div>${sv}</div>`;
   const per2 = $('#per2');
   if (per2) per2.innerHTML = '<option value="">আগের হিসাব দেখুন…</option>' + PERIODS.map(p => `<option value="${p.st}">${fmtD(p.st)} – ${fmtD(p.en)}</option>`).join('');
-  if (per2) per2.onchange = () => { const s = per2.value; if (!s) return; $('#st').value = s; subPeriod(); MENU = null; tab = 'sum'; render(); };
+  if (per2) per2.onchange = () => { const s = per2.value; if (!s) return; $('#st').value = s; subPeriod(); tab = 'sum'; render(); };
   v.querySelectorAll('[data-th]').forEach(b => b.onclick = () => {
-    THEME = b.dataset.th; localStorage.setItem('theme', THEME); applyTheme(); render();
+    THEME = b.dataset.th; store.set('theme', THEME); applyTheme(); render();
   });
   const s2 = $('#st2'), e2 = $('#en2');
   if (canWrite && s2) s2.onchange = async () => {
@@ -756,7 +792,7 @@ function settingsView(v) {
     if (!v2 || v2 < START) { alert('শেষ তারিখ শুরুর তারিখের আগে হতে পারবে না'); e2.value = S.end; return; }
     const old = S.end; S.end = v2; save(`সময়কাল শেষ তারিখ | ${fmtD(old)} → ${fmtD(v2)}`);
   };
-  v.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { MENU = null; tab = 'sum'; render(); });
+  v.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { tab = 'sum'; render(); });
 }
 
 /* ---------- পেজ আঁকা ---------- */
@@ -765,7 +801,8 @@ function render() {
   let v = $('#view');
   if (!authReady) { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
   if (!user || !user.emailVerified) return loginView(v);
-  if (ACC === null) { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
+  if (ACC === null) { v.innerHTML = '<div class="c mu">অনুমতি যাচাই হচ্ছে…</div>'; return; }
+  if (ACC === 'err') return errView(v);
   if (ACC === false) return pendingView(v);
   if (tab === 'settings') return settingsView(v);
   if ((tab === 'rcpt' || tab === 'mgr' || tab === 'req') && !isOwner) tab = 'sum';
