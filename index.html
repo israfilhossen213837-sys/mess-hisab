@@ -7,7 +7,8 @@
 <meta name="description" content="মেসের মিল, বাজার, জমা ও ডিমের হিসাব সহজ ভাষায়। Mess Hisab - মেস ম্যানেজমেন্ট।">
 <style>
 :root{--bg:#f7f6f2;--card:#fff;--tx:#1d2420;--mu:#6b746e;--ac:#1f7a5a;--ln:#e2e0d8;--bad:#b3392f;--jt:#2a9fd6;--sel:#1e88e5}
-@media(prefers-color-scheme:dark){:root{--bg:#141816;--card:#1d2320;--tx:#e8ece9;--mu:#98a29b;--ac:#4cc79a;--ln:#2d3531;--bad:#ff8a7d;--jt:#9ee0ff;--sel:#1e88e5}}
+body.dark{--bg:#141816;--card:#1d2320;--tx:#e8ece9;--mu:#98a29b;--ac:#4cc79a;--ln:#2d3531;--bad:#ff8a7d;--jt:#9ee0ff;--sel:#1e88e5}
+@media(prefers-color-scheme:dark){body.auto{--bg:#141816;--card:#1d2320;--tx:#e8ece9;--mu:#98a29b;--ac:#4cc79a;--ln:#2d3531;--bad:#ff8a7d;--jt:#9ee0ff;--sel:#1e88e5}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font-family:"Hind Siliguri","Noto Sans Bengali",system-ui,sans-serif;line-height:1.5}
 .w{max-width:640px;margin:0 auto;padding:0 14px 14px}
@@ -21,7 +22,7 @@ h1{font-size:20px;margin:4px 0 10px}
 .vb{display:block;width:100%;text-align:center;margin:0 0 8px;padding:12px 14px;border:1px solid var(--ln);border-radius:10px;background:var(--card);color:var(--tx);font:inherit;font-size:16px}
 .vb.on{background:var(--sel);color:#fff;border-color:var(--sel)}
 .c{background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:12px;margin-bottom:12px}
-input,select{font:inherit;padding:8px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--tx);max-width:100%}
+input,select,textarea{font:inherit;padding:8px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--tx);max-width:100%}
 button{font:inherit}
 button.p{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:9px 14px}
 button.s{background:var(--card);border:1px solid var(--ln);color:var(--tx);border-radius:8px;padding:8px 12px}
@@ -50,9 +51,10 @@ th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-s
 .pos{color:var(--ac)}.neg{color:var(--bad)}.mu{color:var(--mu);font-size:13px}
 .dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;margin-top:4px}
 .mbi{text-align:center;padding:18px 0 28px;color:#1f7a5a;font-weight:700;font-size:clamp(18px,6vw,28px);width:100%}
+.svc{padding-left:18px;margin:6px 0}.svc li{margin:6px 0}
 </style>
 </head>
-<body>
+<body class="auto">
 <div class="w">
   <div class="stk" id="stk">
     <div class="top"><span class="mu" id="role"></span><div id="dbox"></div></div>
@@ -60,16 +62,32 @@ th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-s
   </div>
   <div class="c" id="pc" style="padding:10px;display:none">
     <select id="per" style="width:100%;margin-bottom:8px"></select>
-    <div class="f" style="margin:0">
-      <label class="mu">শুরু<br><input type="date" id="st" style="width:100%"></label>
-      <label class="mu">শেষ<br><input type="date" id="en" style="width:100%"></label>
-    </div>
   </div>
   <div id="view"><div class="c mu">লোড হচ্ছে…</div></div>
 </div>
 <div class="mbi">Made by Israfil</div>
 
 <script type="module">
+// কোথাও ত্রুটি হলে স্ক্রিনে বার্তা দেখাবে, যাতে কারণ জানা যায়
+function showErr(msg) {
+  const v = document.querySelector('#view');
+  if (!v) return;
+  v.innerHTML = '';
+  const box = document.createElement('div');
+  box.className = 'c';
+  box.style.color = '#b3392f';
+  box.textContent = 'ত্রুটি: ' + msg;
+  v.appendChild(box);
+}
+window.addEventListener('error', e => showErr(e.message || 'অজানা ত্রুটি'));
+window.addEventListener('unhandledrejection', e => showErr((e.reason && (e.reason.message || e.reason.code)) || 'অজানা ত্রুটি'));
+
+// localStorage ব্যর্থ হলেও অ্যাপ যেন না থামে
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+};
+
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendEmailVerification,signOut,sendPasswordResetEmail} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {getFirestore,doc,getDoc,setDoc,deleteDoc,onSnapshot,getDocs,collection,query,orderBy,where,serverTimestamp,writeBatch} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -98,6 +116,7 @@ const ymd = d => `${d.getFullYear()}-${P2(d.getMonth() + 1)}-${P2(d.getDate())}`
 const parseD = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const today = () => ymd(new Date());
 const fmtD = s => { const [y, m, d] = s.split('-'); return `${d}/${m}/${y}`; };
+const fmtT = t => t && t.toDate ? t.toDate().toLocaleString('bn-BD', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : 'এইমাত্র';
 const pl = m => { if (!m || m[0] === '_') return ''; const st = m.length === 7 ? m + '-01' : m; return /^\d{4}-\d{2}-\d{2}$/.test(st) ? fmtD(st) : ''; };
 const defEnd = st => {
   const d = parseD(st), y = d.getFullYear(), m = d.getMonth(), last = new Date(y, m + 2, 0).getDate();
@@ -120,24 +139,38 @@ const loadLib = (url, ok) => new Promise((res, rej) => {
 });
 const EMPTY = () => ({members:[], meals:{}, bazar:[], deposits:[], eggs:{}, food:{}, blist:{}, end:''});
 const SLOT = {b:'সকাল', l:'দুপুর', n:'রাত'};
-const OTHERS = [['meal','মিল'],['today','চলমান মিল'],['food','খাবার'],['bazar','বাজার'],['blist','বাজার লিস্ট'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ'],['req','অনুরোধ'],['rcpt','রিসিট'],['mgr','ম্যানেজার']];
+const OTHERS = [['cmp','অভিযোগ'],['meal','মিল'],['today','চলমান মিল'],['food','খাবার'],['bazar','বাজার'],['blist','বাজার লিস্ট'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ'],['req','অনুরোধ'],['rcpt','রিসিট'],['mgr','ম্যানেজার']];
 
 let tab = 'sum', lastSub = '', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
 let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [], CNT = {}, MDATE = '', SEL = null, EDIT = null, QS = '';
 let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [], authReady = false;
+// ACC: null = যাচাই চলছে, true = অনুমোদিত, false = অনুমোদন বাকি, 'err' = সংযোগে সমস্যা
 let ACC = null;
 let REQS = [], ALLOWED_LIST = [];
+let CMP = [], CMP_LOADED = false, CMP_BUSY = false;
+let THEME = store.get('theme') || 'auto';
 const dflt = () => { const t = today(); return (t >= START && t <= S.end) ? t : START; };
 
-/* ---------- অনুমোদন ---------- */
-async function checkAllowed() {
-  try { await getDoc(curRef); return true; }
-  catch (e) { return e.code !== 'permission-denied'; }
+/* ---------- থিম ---------- */
+function applyTheme() {
+  document.body.classList.remove('dark', 'auto');
+  if (THEME === 'dark') document.body.classList.add('dark');
+  else if (THEME === 'auto') document.body.classList.add('auto');
+}
+applyTheme();
+
+/* ---------- অনুমোদন যাচাই ---------- */
+// অনুমতি আছে: true, অনুমতি নেই (Rules বন্ধ করেছে): false, সংযোগ/অন্য সমস্যা: 'err'
+async function probeAccess() {
+  try { await withTimeout(getDoc(curRef), 10000); return true; }
+  catch (e) { return (e && e.code === 'permission-denied') ? false : 'err'; }
 }
 async function refreshAcc() {
-  ACC = await checkAllowed();
+  ACC = null;
+  render();
+  ACC = await probeAccess();
   tab = 'sum';
-  if (ACC) startData();
+  if (ACC === true) startData();
   updRole();
   render();
 }
@@ -158,6 +191,11 @@ function pendingView(v) {
   <button class="p" id="rq">অনুমোদনের অনুরোধ পাঠান</button> <button class="s" id="rc">আবার চেক করুন</button></div>`;
   $('#rq').onclick = sendReq;
   $('#rc').onclick = refreshAcc;
+}
+function errView(v) {
+  v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:10px">ইন্টারনেট সংযোগ বা সার্ভারে সমস্যা হচ্ছে। সংযোগ দেখে আবার চেষ্টা করুন।</div>
+  <button class="p" id="rt">আবার চেষ্টা করুন</button></div>`;
+  $('#rt').onclick = refreshAcc;
 }
 async function loadReqs() {
   try {
@@ -200,6 +238,53 @@ async function allowAdd(e) {
     const cur = a.exists() ? (a.data().emails || []) : [];
     if (!cur.includes(e)) await setDoc(allowedRef, {emails: [...cur, e]});
   } catch (err) { alert('অনুমোদিত তালিকায় যোগ হয়নি: ' + (err.code || '')); }
+}
+
+/* ---------- অভিযোগ ---------- */
+async function loadCmp() {
+  if (CMP_BUSY) return;
+  CMP_BUSY = true;
+  try {
+    const s = await getDocs(query(collection(fs, 'complaints'), orderBy('t', 'desc')));
+    CMP = s.docs.map(d => ({id: d.id, ...d.data()}));
+  } catch (e) { CMP = []; alert('অভিযোগ লোড হয়নি: ' + (e.code || '')); }
+  CMP_BUSY = false;
+  CMP_LOADED = true;
+  render();
+}
+async function sendCmp() {
+  const t = ($('#cmpTxt').value || '').trim();
+  if (!t) return alert('অভিযোগ লিখুন');
+  const email = (user?.email || '').toLowerCase();
+  try {
+    await setDoc(doc(collection(fs, 'complaints')), {t: serverTimestamp(), by: email.split('@')[0], email, text: t});
+  } catch (e) { alert('পাঠানো যায়নি: ' + (e.code || '')); return; }
+  CMP_LOADED = false;
+  loadCmp();
+}
+async function delCmp(id) {
+  if (!isOwner) return;
+  if (!confirm('এই অভিযোগ মুছবেন?')) return;
+  try {
+    await deleteDoc(doc(fs, 'complaints', id));
+    CMP = CMP.filter(x => x.id !== id);
+    render();
+  } catch (e) { alert('মুছতে পারেনি: ' + (e.code || '')); }
+}
+function renderCmp(v) {
+  if (!CMP_LOADED) {
+    v.innerHTML = '<div class="c mu">অভিযোগ লোড হচ্ছে…</div>';
+    if (!CMP_BUSY) loadCmp();
+    return;
+  }
+  const rows = CMP.map(x => `<div class="lg"><b>${esc(x.by || '?')}</b> <span class="mu">${esc(fmtT(x.t))}</span>${isOwner ? ` <button class="x" data-cdel="${esc(x.id)}">✕</button>` : ''}<br>${esc(x.text || '')}</div>`).join('');
+  v.innerHTML = `<div class="c" style="padding:8px"><button class="g" data-go="list">বের হোন</button></div>
+  <div class="c"><div class="mu" style="margin-bottom:8px">আপনার সমস্যা বা অভিযোগ এখানে লিখুন। সব সদস্য এটি দেখতে পারবেন।</div>
+  <textarea id="cmpTxt" rows="3" style="width:100%" placeholder="অভিযোগ লিখুন…"></textarea>
+  <div style="margin-top:8px"><button class="p" id="cmpSend">পাঠান</button></div></div>
+  <div class="c">${rows || '<div class="mu">এখনো কোনো অভিযোগ নেই</div>'}</div>`;
+  $('#cmpSend').onclick = sendCmp;
+  v.querySelectorAll('[data-cdel]').forEach(b => b.onclick = () => delCmp(b.dataset.cdel));
 }
 
 /* ---------- নাম খোঁজা (সারাংশ, জমা, চলমান মিল: একটিমাত্র ঘর) ---------- */
@@ -262,16 +347,18 @@ const goHandler = e => {
 $('#tabs').onclick = goHandler;
 $('#view').onclick = goHandler;
 
-/* ---------- ⋮ মেনু ---------- */
+/* ---------- ⋮ মেনু (সেটিং ও লগআউট) ---------- */
 function paintDots() {
   const box = $('#dbox');
   if (!user) { box.innerHTML = ''; return; }
   box.innerHTML = `<div style="position:relative;display:inline-block">
     <button id="dotbtn" style="background:var(--card);border:1px solid var(--ln);color:var(--tx);border-radius:8px;padding:0 14px;font-size:24px;line-height:1.3;font-weight:900">⋮</button>
-    <div id="menu" style="display:none;position:absolute;right:0;top:100%;margin-top:6px;background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:6px;z-index:50;min-width:130px">
+    <div id="menu" style="display:none;position:absolute;right:0;top:100%;margin-top:6px;background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:6px;z-index:50;min-width:150px">
+      <button id="setbtn" style="display:block;width:100%;text-align:left;background:none;border:0;color:var(--tx);padding:10px 12px">সেটিং</button>
       <button id="logoutbtn" style="display:block;width:100%;text-align:left;background:none;border:0;color:var(--bad);padding:10px 12px">লগআউট</button>
     </div></div>`;
   $('#dotbtn').onclick = e => { e.stopPropagation(); const m = $('#menu'); m.style.display = m.style.display === 'none' ? 'block' : 'none'; };
+  $('#setbtn').onclick = () => { $('#menu').style.display = 'none'; tab = 'settings'; render(); };
   $('#logoutbtn').onclick = async () => { $('#menu').style.display = 'none'; await signOut(auth); };
 }
 document.addEventListener('click', () => { const m = $('#menu'); if (m) m.style.display = 'none'; });
@@ -301,7 +388,7 @@ function updRole() {
     : ACC === false ? 'অনুমোদন বাকি'
     : isOwner ? 'ওনার' : canWrite ? 'ম্যানেজার' : 'সদস্য (শুধু দেখতে পারবেন)';
   $('#en').disabled = !canWrite;
-  $('#pc').style.display = ok && ACC === true ? '' : 'none';
+  $('#pc').style.display = 'none';
   paintDots();
   paintTabs();
 }
@@ -373,24 +460,31 @@ function stopData() {
   if (unsubM) { unsubM(); unsubM = null; }
   if (unsubL) { unsubL(); unsubL = null; }
   if (unsubO) { unsubO(); unsubO = null; }
-  PERIODS = []; LOGS = []; CNT = {}; S = EMPTY(); SEL = null; EDIT = null; REQS = []; ALLOWED_LIST = [];
+  PERIODS = []; LOGS = []; CNT = {}; S = EMPTY(); SEL = null; EDIT = null; REQS = []; ALLOWED_LIST = []; CMP = []; CMP_LOADED = false;
 }
 
 onAuthStateChanged(auth, async u => {
   user = u; authReady = true;
-  if (u && !u.emailVerified) {
-    try { await withTimeout(u.reload(), 8000); await u.getIdToken(true); } catch (e) {}
-    user = auth.currentUser;
-  }
-  watchMgr();
-  if (user && user.emailVerified) {
-    ACC = await checkAllowed();
-    tab = 'sum';
-    updRole();
-    if (ACC) startData();
-  } else {
-    ACC = null;
-    stopData();
+  try {
+    if (u && !u.emailVerified) {
+      try { await withTimeout(u.reload(), 8000); await u.getIdToken(true); } catch (e) {}
+      user = auth.currentUser;
+    }
+    watchMgr();
+    if (user && user.emailVerified) {
+      ACC = null;
+      render();
+      ACC = await probeAccess();
+      tab = 'sum';
+      updRole();
+      if (ACC === true) startData();
+    } else {
+      ACC = null;
+      stopData();
+      updRole();
+    }
+  } catch (e) {
+    ACC = 'err';
     updRole();
   }
   render();
@@ -466,7 +560,7 @@ async function delLogs() {
   } catch (e) { alert('লগ মুছতে পারেনি: ' + (e.code || '')); }
 }
 
-/* ---------- ব্যাকআপ (শুধু ওনার, লগ ছাড়া) ---------- */
+/* ---------- ব্যাকআপ (শুধু ওনার) ---------- */
 async function makeBackup() {
   const msg = $('#bkmsg');
   if (!isOwner) return alert('শুধু ওনার এটা করতে পারেন');
@@ -709,16 +803,63 @@ async function makePdf(kind) {
   finally { if (host) host.remove(); }
 }
 
+/* ---------- সেটিং পাতা ---------- */
+function settingsView(v) {
+  const sv = `<ol class="svc">
+    <li>মেসের মিল (সকাল, দুপুর, রাত) ও সর্বমোট হিসাব</li>
+    <li>চলমান মিল থেকে এক ক্লিকে মিলের হিসাবে যোগ</li>
+    <li>বাজার খরচ, বাজার লিস্ট ও JPG ডাউনলোড</li>
+    <li>সদস্যের জমা ও নিজের দেনা-পাওনার বিস্তারিত</li>
+    <li>খাবারের তালিকা ও ডিমের হিসাব</li>
+    <li>সারাংশে নাম খুঁজে নেওয়া</li>
+    <li>অভিযোগ লেখা ও সবার অভিযোগ দেখা</li>
+    <li>ওনারের জন্য PDF রিসিট ও JSON ব্যাকআপ</li>
+    <li>ম্যানেজার ও অনুমোদিত সদস্য ব্যবস্থাপনা</li>
+    <li>ডার্ক বা লাইট মোড</li>
+  </ol>`;
+  const cur = THEME === 'dark' ? 'ডার্ক' : THEME === 'light' ? 'লাইট' : 'সিস্টেম অনুযায়ী';
+  v.innerHTML = `<div class="c" style="padding:8px"><button class="s" data-back="1">← বের হোন</button></div>
+  <div class="c"><div class="r"><b>ডার্ক মোড</b><span class="mu">বর্তমান: ${cur}</span></div>
+    <div class="f" style="margin:8px 0 0"><button class="lb${THEME==='light'?' on':''}" data-th="light">লাইট</button><button class="lb${THEME==='dark'?' on':''}" data-th="dark">ডার্ক</button><button class="lb${THEME==='auto'?' on':''}" data-th="auto">সিস্টেম</button></div></div>
+  <div class="c"><div class="r" style="border:0"><b>তারিখ পরিবর্তন</b></div>
+    ${canWrite ? `<div class="f" style="margin-top:8px"><label class="mu">শুরু<br><input type="date" id="st2" value="${START}" style="width:100%"></label><label class="mu">শেষ<br><input type="date" id="en2" value="${S.end}" style="width:100%"></label></div>
+    <div class="mu">চালু সময়কাল পরিবর্তন করতে এখানে তারিখ বদলান। বদলালে সেটি সবার জন্য চালু হবে।</div>`
+    : `<div class="mu" style="margin-top:6px">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}। বদলাতে ম্যানেজার বা ওনার হিসেবে লগইন করুন।</div>`}
+    <div class="f" style="margin-top:8px"><select id="per2" style="width:100%"></select></div></div>
+  <div class="c"><div class="r" style="border:0"><b>সেবা</b></div>${sv}</div>`;
+  const per2 = $('#per2');
+  if (per2) per2.innerHTML = '<option value="">আগের হিসাব দেখুন…</option>' + PERIODS.map(p => `<option value="${p.st}">${fmtD(p.st)} – ${fmtD(p.en)}</option>`).join('');
+  if (per2) per2.onchange = () => { const s = per2.value; if (!s) return; $('#st').value = s; subPeriod(); tab = 'sum'; render(); };
+  v.querySelectorAll('[data-th]').forEach(b => b.onclick = () => {
+    THEME = b.dataset.th; store.set('theme', THEME); applyTheme(); render();
+  });
+  const s2 = $('#st2'), e2 = $('#en2');
+  if (canWrite && s2) s2.onchange = async () => {
+    const v2 = s2.value; if (!v2) return;
+    try { await setDoc(curRef, {st: v2}); } catch (e) { alert('সেভ হয়নি: ' + (e.code || '')); }
+    $('#st').value = v2; subPeriod();
+  };
+  if (canWrite && e2) e2.onchange = () => {
+    const v2 = e2.value;
+    if (!v2 || v2 < START) { alert('শেষ তারিখ শুরুর তারিখের আগে হতে পারবে না'); e2.value = S.end; return; }
+    const old = S.end; S.end = v2; save(`সময়কাল শেষ তারিখ | ${fmtD(old)} → ${fmtD(v2)}`);
+  };
+  v.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { tab = 'sum'; render(); });
+}
+
 /* ---------- পেজ আঁকা ---------- */
 function render() {
   paintTabs();
   let v = $('#view');
   if (!authReady) { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
   if (!user || !user.emailVerified) return loginView(v);
-  if (ACC === null) { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
+  if (ACC === null) { v.innerHTML = '<div class="c mu">অনুমতি যাচাই হচ্ছে…</div>'; return; }
+  if (ACC === 'err') return errView(v);
   if (ACC === false) return pendingView(v);
+  if (tab === 'settings') return settingsView(v);
   if ((tab === 'rcpt' || tab === 'mgr' || tab === 'req') && !isOwner) tab = 'sum';
   if (tab === 'log' && !canWrite) tab = 'sum';
+  if (tab === 'cmp') return renderCmp(v);
   if (tab === 'log') watchLogs();
   if (!loaded && tab !== 'list') { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
 
@@ -975,7 +1116,7 @@ function render() {
     };
 
   } else if (tab === 'rcpt') {
-    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}<br>অন্য সময়কালের রিসিট চাইলে ওপরের ড্রপডাউন থেকে সময়কাল বেছে নিন।</div>
+    v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}<br>অন্য সময়কালের রিসিট চাইলে সেটিং থেকে সময়কাল বেছে নিন।</div>
     <div class="f"><button class="p" id="r1">দেনা পাওনা</button><button class="p" id="r2">লগ</button></div>
     <div class="mu">বোতাম চাপলে PDF তৈরি হয়ে ডাউনলোড হবে। শুধু ওনার এটা করতে পারেন।</div>
     <div id="rmsg" class="mu" style="margin-top:8px"></div></div>
