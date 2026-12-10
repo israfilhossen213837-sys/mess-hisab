@@ -60,15 +60,11 @@ th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-s
     <div class="top"><span class="mu" id="role"></span><div id="dbox"></div></div>
     <div id="tabs" style="display:none"></div>
   </div>
-  <div class="c" id="pc" style="padding:10px;display:none">
-    <select id="per" style="width:100%;margin-bottom:8px"></select>
-  </div>
   <div id="view"><div class="c mu">লোড হচ্ছে…</div></div>
 </div>
 <div class="mbi">Made by Israfil</div>
 
 <script type="module">
-// কোথাও ত্রুটি হলে স্ক্রিনে বার্তা দেখাবে, যাতে কারণ জানা যায়
 function showErr(msg) {
   const v = document.querySelector('#view');
   if (!v) return;
@@ -82,7 +78,6 @@ function showErr(msg) {
 window.addEventListener('error', e => showErr(e.message || 'অজানা ত্রুটি'));
 window.addEventListener('unhandledrejection', e => showErr((e.reason && (e.reason.message || e.reason.code)) || 'অজানা ত্রুটি'));
 
-// localStorage ব্যর্থ হলেও অ্যাপ যেন না থামে
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -144,14 +139,12 @@ const OTHERS = [['cmp','অভিযোগ'],['meal','মিল'],['today','চ�
 let tab = 'sum', lastSub = '', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
 let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [], CNT = {}, MDATE = '', SEL = null, EDIT = null, QS = '';
 let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [], authReady = false;
-// ACC: null = যাচাই চলছে, true = অনুমোদিত, false = অনুমোদন বাকি, 'err' = সংযোগে সমস্যা
 let ACC = null;
 let REQS = [], ALLOWED_LIST = [];
 let CMP = [], CMP_LOADED = false, CMP_BUSY = false;
 let THEME = store.get('theme') || 'auto';
 const dflt = () => { const t = today(); return (t >= START && t <= S.end) ? t : START; };
 
-/* ---------- থিম ---------- */
 function applyTheme() {
   document.body.classList.remove('dark', 'auto');
   if (THEME === 'dark') document.body.classList.add('dark');
@@ -159,8 +152,6 @@ function applyTheme() {
 }
 applyTheme();
 
-/* ---------- অনুমোদন যাচাই ---------- */
-// অনুমতি আছে: true, অনুমতি নেই (Rules বন্ধ করেছে): false, সংযোগ/অন্য সমস্যা: 'err'
 async function probeAccess() {
   try { await withTimeout(getDoc(curRef), 10000); return true; }
   catch (e) { return (e && e.code === 'permission-denied') ? false : 'err'; }
@@ -240,7 +231,6 @@ async function allowAdd(e) {
   } catch (err) { alert('অনুমোদিত তালিকায় যোগ হয়নি: ' + (err.code || '')); }
 }
 
-/* ---------- অভিযোগ ---------- */
 async function loadCmp() {
   if (CMP_BUSY) return;
   CMP_BUSY = true;
@@ -287,7 +277,6 @@ function renderCmp(v) {
   v.querySelectorAll('[data-cdel]').forEach(b => b.onclick = () => delCmp(b.dataset.cdel));
 }
 
-/* ---------- নাম খোঁজা (সারাংশ, জমা, চলমান মিল: একটিমাত্র ঘর) ---------- */
 function applyQ() {
   const t = (QS || '').trim().toLowerCase();
   const sumTb = $('#sumtb');
@@ -329,7 +318,6 @@ function attachQ() {
   applyQ();
 }
 
-/* ---------- ট্যাব ---------- */
 function paintTabs() {
   const ok = !!user && user.emailVerified && ACC === true;
   $('#tabs').style.display = ok ? '' : 'none';
@@ -347,7 +335,6 @@ const goHandler = e => {
 $('#tabs').onclick = goHandler;
 $('#view').onclick = goHandler;
 
-/* ---------- ⋮ মেনু (সেটিং ও লগআউট) ---------- */
 function paintDots() {
   const box = $('#dbox');
   if (!user) { box.innerHTML = ''; return; }
@@ -363,22 +350,6 @@ function paintDots() {
 }
 document.addEventListener('click', () => { const m = $('#menu'); if (m) m.style.display = 'none'; });
 
-/* ---------- সময়কাল ---------- */
-$('#st').onchange = async () => {
-  const v = $('#st').value; if (!v) return;
-  if (canWrite) {
-    try { await setDoc(curRef, {st: v}); } catch (e) { alert('চালু সময়কাল সেভ হয়নি: ' + (e.code || '')); }
-  }
-  subPeriod();
-};
-$('#per').onchange = () => { const s = $('#per').value; if (!s) return; $('#st').value = s; subPeriod(); };
-$('#en').onchange = () => {
-  if (!canWrite) { $('#en').value = S.end; return; }
-  const v = $('#en').value;
-  if (!v || v < START) { alert('শেষ তারিখ শুরুর তারিখের আগে হতে পারবে না'); $('#en').value = S.end; return; }
-  const old = S.end; S.end = v; save(`সময়কাল শেষ তারিখ | ${fmtD(old)} → ${fmtD(v)}`);
-};
-
 function updRole() {
   const e = (user?.email || '').toLowerCase(), ok = !!user && user.emailVerified;
   isOwner = ok && e === OWNER.toLowerCase();
@@ -387,8 +358,6 @@ function updRole() {
     : !user.emailVerified ? 'ইমেইল যাচাই বাকি'
     : ACC === false ? 'অনুমোদন বাকি'
     : isOwner ? 'ওনার' : canWrite ? 'ম্যানেজার' : 'সদস্য (শুধু দেখতে পারবেন)';
-  $('#en').disabled = !canWrite;
-  $('#pc').style.display = 'none';
   paintDots();
   paintTabs();
 }
@@ -448,8 +417,7 @@ async function startData() {
       if (cs.exists() && /^\d{4}-\d{2}-\d{2}$/.test(cs.data().st || '')) st = cs.data().st;
     } catch (e) {}
     if (!st) { const t = today(); st = (PERIODS.find(p => p.st <= t) || PERIODS[0] || {st: t.slice(0, 7) + '-01'}).st; }
-    $('#st').value = st;
-    subPeriod();
+    subPeriod(st);
     watchOff();
   } catch (e) {
     $('#view').innerHTML = `<div class="c mu">শুরু করতে সমস্যা: ${esc(e.message || e)}</div>`;
@@ -490,20 +458,11 @@ onAuthStateChanged(auth, async u => {
   render();
 });
 
-function renderPer() {
-  const sel = $('#per');
-  sel.innerHTML = '<option value="">আগের হিসাব দেখুন…</option>' + PERIODS.map(p => `<option value="${p.st}">${fmtD(p.st)} – ${fmtD(p.en)}</option>`).join('');
-  sel.value = PERIODS.some(p => p.st === START) ? START : '';
-}
-function upPer() {
-  const e = {st: START, en: S.end}, i = PERIODS.findIndex(p => p.st === START);
-  if (i >= 0) PERIODS[i] = e; else { PERIODS.push(e); PERIODS.sort((a, b) => b.st.localeCompare(a.st)); }
-  renderPer();
-}
-
-function subPeriod() {
+// সময়কাল: START ও S.end এখন কোডেই ঠিক হয়, আলাদা ইনপুট ঘর লাগে না
+function subPeriod(newStart) {
   if (!(user && user.emailVerified) || ACC !== true) return;
-  START = $('#st').value; if (!START) return;
+  if (newStart) START = newStart;
+  if (!START) return;
   pid = START.endsWith('-01') ? START.slice(0, 7) : START;
   if (unsubM) unsubM();
   loaded = false; day = ''; blDay = ''; bDraft = null; SEL = null;
@@ -519,8 +478,6 @@ function subPeriod() {
     S = {members: x.members || [], meals: x.meals || {}, bazar: x.bazar || [], deposits: x.deposits || [],
          eggs: x.eggs || {}, food: x.food || {}, blist: x.blist || {}, end: x.end || defEnd(START)};
     if (day < START || day > S.end) day = dflt();
-    $('#en').value = S.end;
-    if (d) upPer(); else renderPer();
     loaded = true;
     const a = document.activeElement, cl = a && a.classList;
     if (cl && cl.contains('eg') && tab === 'egg') recalcEgg();
@@ -530,8 +487,6 @@ function subPeriod() {
   }, () => { $('#view').innerHTML = '<div class="c mu">ডেটা পড়া যায়নি (লগইন বা Firebase সেটআপ চেক করুন)।</div>'; });
 }
 
-/* ---------- সেভ, লগ ---------- */
-// ওনারের কাজ কখনো লগে যায় না। শুধু ম্যানেজারের কাজ যায়।
 function logEntry(act) {
   return {t: serverTimestamp(), by: (user?.email || '').toLowerCase().split('@')[0], act, m: pid};
 }
@@ -544,7 +499,6 @@ async function save(act) {
     await b.commit();
   } catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
 }
-// চলমান মিলের সংখ্যা ও তারিখ সেভ, লগে লেখা হয় না
 async function saveCnt() {
   try { await setDoc(offRef, {cnt: CNT, date: MDATE}); }
   catch (e) { alert('সেভ হয়নি: আপনার লেখার অনুমতি নেই বা নেটওয়ার্ক সমস্যা।'); }
@@ -560,7 +514,6 @@ async function delLogs() {
   } catch (e) { alert('লগ মুছতে পারেনি: ' + (e.code || '')); }
 }
 
-/* ---------- ব্যাকআপ (শুধু ওনার) ---------- */
 async function makeBackup() {
   const msg = $('#bkmsg');
   if (!isOwner) return alert('শুধু ওনার এটা করতে পারেন');
@@ -583,12 +536,10 @@ async function makeBackup() {
   } catch (e) { if (msg) msg.textContent = 'ব্যাকআপ তৈরি হয়নি: ' + (e.message || e); }
 }
 
-/* ---------- হিসাব ---------- */
 const nm = id => (S.members.find(m => m.id === id) || {name: '?'}).name;
 const nmN = id => { const i = S.members.findIndex(m => m.id === id); return i < 0 ? '?' : `${i + 1}. ${S.members[i].name}`; };
 const opts = () => S.members.map((m, i) => `<option value="${esc(m.id)}">${i + 1}. ${esc(m.name)}</option>`).join('');
 
-// null মানে ঘর ফাঁকা (রিসেটের পর), হিসাবে ০ ধরা হয়
 const cntOf = (id, k) => {
   const v = CNT[id] && CNT[id][k];
   if (v === null) return 0;
@@ -655,7 +606,6 @@ function recalcMeal() {
   S.members.forEach(m => { const c = document.querySelector(`[data-mt="${m.id}"]`); if (c) c.textContent = num(mc[m.id]); });
   const c = $('#mtt'); if (c) c.textContent = num(Object.values(mc).reduce((a, b) => a + b, 0));
 }
-// ডিম: b = ক্রয়, m = সকাল, l = দুপুর, n = রাত
 function eggRows() {
   let bal = 0, tb = 0, tm = 0, tl = 0, tn = 0; const rows = [];
   dateList(START, S.end).forEach(ds => {
@@ -673,7 +623,6 @@ function recalcEgg() {
   set('#etb', r.tb); set('#etm', r.tm); set('#etl', r.tl); set('#etn', r.tn); set('#etr', r.bal);
 }
 
-/* ---------- চলমান মিল → মিলে যোগ (যোগের পর সবার চলমান মিল ফাঁকা/০, অর্থাৎ সবাই বন্ধ) ---------- */
 async function addToMeal() {
   if (!canWrite) return;
   const d = MDATE;
@@ -698,7 +647,6 @@ async function addToMeal() {
   alert(`${fmtD(d)} তারিখে মিলে যোগ হয়েছে। সবার চলমান মিল এখন বন্ধ (০)।`);
 }
 
-/* ---------- ছবি ও PDF ---------- */
 async function makeJpg(title, items, fname) {
   await loadLib(H2C, () => window.html2canvas);
   const host = document.createElement('div');
@@ -803,7 +751,6 @@ async function makePdf(kind) {
   finally { if (host) host.remove(); }
 }
 
-/* ---------- সেটিং পাতা ---------- */
 function settingsView(v) {
   const sv = `<ol class="svc">
     <li>মেসের মিল (সকাল, দুপুর, রাত) ও সর্বমোট হিসাব</li>
@@ -829,7 +776,7 @@ function settingsView(v) {
   <div class="c"><div class="r" style="border:0"><b>সেবা</b></div>${sv}</div>`;
   const per2 = $('#per2');
   if (per2) per2.innerHTML = '<option value="">আগের হিসাব দেখুন…</option>' + PERIODS.map(p => `<option value="${p.st}">${fmtD(p.st)} – ${fmtD(p.en)}</option>`).join('');
-  if (per2) per2.onchange = () => { const s = per2.value; if (!s) return; $('#st').value = s; subPeriod(); tab = 'sum'; render(); };
+  if (per2) per2.onchange = () => { const s = per2.value; if (!s) return; subPeriod(s); tab = 'sum'; render(); };
   v.querySelectorAll('[data-th]').forEach(b => b.onclick = () => {
     THEME = b.dataset.th; store.set('theme', THEME); applyTheme(); render();
   });
@@ -837,7 +784,7 @@ function settingsView(v) {
   if (canWrite && s2) s2.onchange = async () => {
     const v2 = s2.value; if (!v2) return;
     try { await setDoc(curRef, {st: v2}); } catch (e) { alert('সেভ হয়নি: ' + (e.code || '')); }
-    $('#st').value = v2; subPeriod();
+    subPeriod(v2);
   };
   if (canWrite && e2) e2.onchange = () => {
     const v2 = e2.value;
@@ -847,7 +794,6 @@ function settingsView(v) {
   v.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { tab = 'sum'; render(); });
 }
 
-/* ---------- পেজ আঁকা ---------- */
 function render() {
   paintTabs();
   let v = $('#view');
@@ -1179,4 +1125,4 @@ function loginView(v) {
 updRole(); render();
 </script>
 </body>
-</html>
+  </html>
