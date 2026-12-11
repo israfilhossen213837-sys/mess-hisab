@@ -103,6 +103,7 @@ const app = initializeApp(firebaseConfig), auth = getAuth(app), fs = getFirestor
 const curRef = doc(fs, 'config', 'current');
 const offRef = doc(fs, 'config', 'mealOff');
 const allowedRef = doc(fs, 'config', 'allowed');
+const membersRef = doc(fs, 'config', 'members');
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num = v => Math.round(v * 100) / 100;
@@ -134,7 +135,7 @@ const loadLib = (url, ok) => new Promise((res, rej) => {
 });
 const EMPTY = () => ({members:[], meals:{}, bazar:[], deposits:[], eggs:{}, food:{}, blist:{}, end:''});
 const SLOT = {b:'সকাল', l:'দুপুর', n:'রাত'};
-const OTHERS = [['cmp','অভিযোগ'],['meal','মিল'],['today','চলমান মিল'],['food','খাবার'],['bazar','বাজার'],['blist','বাজার লিস্ট'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ'],['req','অনুরোধ'],['rcpt','রিসিট'],['mgr','ম্যানেজার']];
+const OTHERS = [['cmp','অভিযোগ'],['sync','সদস্য সংরক্ষণ'],['meal','মিল'],['today','চলমান মিল'],['food','খাবার'],['bazar','বাজার'],['blist','বাজার লিস্ট'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ'],['req','অনুরোধ'],['rcpt','রিসিট'],['mgr','ম্যানেজার']];
 
 let tab = 'sum', lastSub = '', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
 let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [], CNT = {}, MDATE = '', SEL = null, EDIT = null, QS = '';
@@ -458,7 +459,6 @@ onAuthStateChanged(auth, async u => {
   render();
 });
 
-// সময়কাল: START ও S.end এখন কোডেই ঠিক হয়, আলাদা ইনপুট ঘর লাগে না
 function subPeriod(newStart) {
   if (!(user && user.emailVerified) || ACC !== true) return;
   if (newStart) START = newStart;
@@ -470,7 +470,12 @@ function subPeriod(newStart) {
   unsubM = onSnapshot(ref, async s => {
     const d = s.exists() ? s.data() : null;
     if (!d && canWrite) {
-      try { await setDoc(ref, {...EMPTY(), end: defEnd(START)}); }
+      try {
+        // নতুন মাসে সদস্য তালিকা config/members থেকে নেওয়া হবে
+        let base = [];
+        try { const ms = await getDoc(membersRef); if (ms.exists()) base = (ms.data().list || []).map((n, i) => ({id: 'm' + i + Date.now().toString(36), name: n})); } catch (e) {}
+        await setDoc(ref, {...EMPTY(), members: base, end: defEnd(START)});
+      }
       catch (e) { alert('নতুন সময়কাল সেভ হয়নি: ' + (e.code || '')); }
       return;
     }
@@ -514,6 +519,17 @@ async function delLogs() {
   } catch (e) { alert('লগ মুছতে পারেনি: ' + (e.code || '')); }
 }
 
+// শুধু ওনার: এই মাসের সদস্যদের নাম config/members-এ সংরক্ষণ
+async function syncMembers() {
+  if (!isOwner) return alert('শুধু ওনার এটা করতে পারেন');
+  if (!S.members.length) return alert('আগে এই মাসে সদস্য যোগ করুন');
+  try {
+    const names = S.members.map(m => m.name);
+    await setDoc(membersRef, {list: names});
+    alert(`${names.length} জন সদস্যের নাম সংরক্ষণ হয়েছে`);
+  } catch (e) { alert('সংরক্ষণ হয়নি: ' + (e.code || '')); }
+}
+
 async function makeBackup() {
   const msg = $('#bkmsg');
   if (!isOwner) return alert('শুধু ওনার এটা করতে পারেন');
@@ -523,7 +539,7 @@ async function makeBackup() {
     const months = {};
     snap.docs.forEach(d => { months[d.id] = d.data(); });
     const config = {};
-    for (const [k, r] of [['managers', doc(fs, 'config', 'managers')], ['current', curRef], ['mealOff', offRef], ['allowed', allowedRef]]) {
+    for (const [k, r] of [['managers', doc(fs, 'config', 'managers')], ['current', curRef], ['mealOff', offRef], ['allowed', allowedRef], ['members', membersRef]]) {
       const s = await getDoc(r); if (s.exists()) config[k] = s.data();
     }
     const out = {exportedAt: new Date().toISOString(), months, config};
@@ -806,11 +822,12 @@ function render() {
   if ((tab === 'rcpt' || tab === 'mgr' || tab === 'req') && !isOwner) tab = 'sum';
   if (tab === 'log' && !canWrite) tab = 'sum';
   if (tab === 'cmp') return renderCmp(v);
+  if (tab === 'sync') { if (isOwner) syncMembers(); tab = 'list'; }
   if (tab === 'log') watchLogs();
   if (!loaded && tab !== 'list') { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
 
   if (tab === 'list') {
-    const items = OTHERS.filter(x => !((x[0] === 'log') && !canWrite) && !((x[0] === 'rcpt' || x[0] === 'mgr' || x[0] === 'req') && !isOwner));
+    const items = OTHERS.filter(x => !((x[0] === 'log') && !canWrite) && !((x[0] === 'rcpt' || x[0] === 'mgr' || x[0] === 'req' || x[0] === 'sync') && !isOwner));
     v.innerHTML = `<div class="c">${items.map(x => `<button class="vb${lastSub === x[0] ? ' on' : ''}" data-go="${x[0]}">${x[1]}</button>`).join('')}</div>`;
     return;
   }
@@ -1125,4 +1142,4 @@ function loginView(v) {
 updRole(); render();
 </script>
 </body>
-  </html>
+</html>
