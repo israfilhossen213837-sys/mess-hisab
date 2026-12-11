@@ -835,7 +835,7 @@ function exPaint(v) {
   const ed = isEd ? (S.extra[EX_EDIT] || {}) : {};
   const form = canWrite ? `<div class="c">
     <div class="mu" style="margin-bottom:8px">${isEd ? 'এডিট করছেন' : 'নতুন অতিরিক্ত বাজার'}</div>
-    <div class="f"><input type="date" id="exd" value="${esc(ed.d || dflt())}" ${rng()}><select id="exw">${opts()}</select></div>
+    <div class="f"><input type="date" id="exd" value="${esc(ed.d || dflt())}" ${rng()}></div>
     <div class="f"><input id="exn" placeholder="জিনিসের নাম (যেমন: হলুদ গুঁড়া)" value="${esc(ed.name || '')}"><input type="number" id="exa" placeholder="টাকা" inputmode="decimal" value="${ed.amt ?? ''}"></div>
     <div class="f"><input id="exnote" placeholder="কোথা থেকে/কে আনল (ঐচ্ছিক)" value="${esc(ed.note || '')}"></div>
     <button class="p" id="exsave">${isEd ? 'আপডেট করুন' : 'যোগ করুন'}</button>
@@ -843,10 +843,10 @@ function exPaint(v) {
   </div>` : `<div class="c mu">অতিরিক্ত বাজার যোগ বা বদলাতে ম্যানেজার হিসেবে লগইন করুন।</div>`;
   const total = (S.extra || []).reduce((a, b) => a + (b.amt || 0), 0);
   const rows = list.map(x => `<div class="r" style="align-items:flex-start">
-    <div style="flex:1;min-width:0"><div><b>${esc(x.name || '')}</b> <span class="mu">· ${esc(fmtD(x.d || ''))} · ${esc(nmN(x.id))}</span></div>
+    <div style="flex:1;min-width:0"><div><b>${esc(x.name || '')}</b> <span class="mu">· ${esc(fmtD(x.d || ''))}</span></div>
     ${x.note ? `<div class="mu">${esc(x.note)}</div>` : ''}</div>
     <div style="white-space:nowrap"><b>৳${num(x.amt || 0)}</b>
-    ${canWrite ? ` <button class="s" data-exedit="${x.i}">এডিট</button> <button class="x" data-exdel="${x.i}">✕</button>` : ''}</div></div>`).join('');
+    ${canWrite ? ` <button class="s" data-exedit="${x.i}">এডিট</button>` : ''}${isOwner ? ` <button class="x" data-exdel="${x.i}">✕</button>` : ''}</div></div>`).join('');
   v.innerHTML = `${form}<div class="c"><div class="r" style="border:0"><b>তালিকা</b><span><b>মোট ৳${num(total)}</b></span></div>
     ${rows || '<div class="mu">এখনো কোনো অতিরিক্ত বাজার নেই</div>'}</div>`;
   if (canWrite) {
@@ -855,20 +855,18 @@ function exPaint(v) {
     const cc = $('#excancel');
     if (cc) cc.onclick = () => { EX_EDIT = null; render(); };
     v.querySelectorAll('[data-exedit]').forEach(b => b.onclick = () => { EX_EDIT = +b.dataset.exedit; render(); });
-    v.querySelectorAll('[data-exdel]').forEach(b => b.onclick = () => exDel(+b.dataset.exdel));
   }
+  if (isOwner) v.querySelectorAll('[data-exdel]').forEach(b => b.onclick = () => exDel(+b.dataset.exdel));
 }
 function rng() { return `min="${START}" max="${S.end}"`; }
 async function exSave() {
   const name = ($('#exn').value || '').trim();
   const amt = parseFloat($('#exa').value);
-  const id = $('#exw').value;
   const d = $('#exd').value || dflt();
   if (!name) return alert('জিনিসের নাম লিখুন');
   if (!(amt > 0)) return alert('টাকার পরিমাণ লিখুন');
-  if (!id) return alert('সদস্য বেছে নিন');
   const note = ($('#exnote').value || '').trim();
-  const item = {d, id, name, amt, note};
+  const item = {d, name, amt, note};
   const list = (S.extra || []).slice();
   if (EX_EDIT !== null) list[EX_EDIT] = item; else list.push(item);
   S.extra = list;
@@ -878,6 +876,7 @@ async function exSave() {
   render();
 }
 async function exDel(i) {
+  if (!isOwner) return alert('শুধু ওনার মুছতে পারেন');
   if (!confirm('এই অতিরিক্ত বাজার মুছবেন?')) return;
   const it = S.extra[i];
   S.extra = S.extra.filter((_, j) => j !== i);
