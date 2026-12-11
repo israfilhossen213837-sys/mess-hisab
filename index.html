@@ -52,8 +52,7 @@ th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-s
 .dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;margin-top:4px}
 .mbi{text-align:center;padding:18px 0 28px;color:#1f7a5a;font-weight:700;font-size:clamp(18px,6vw,28px);width:100%}
 .svc{padding-left:18px;margin:6px 0}.svc li{margin:6px 0}
-  button{-webkit-tap-highlight-color:transparent;transition:transform .1s ease,opacity .1s ease}
-button:active{transform:scale(.97);opacity:.85}
+.subtab{display:flex;gap:6px;margin-bottom:10px}
 </style>
 </head>
 <body class="auto">
@@ -135,12 +134,13 @@ const loadLib = (url, ok) => new Promise((res, rej) => {
   s.onerror = () => rej(new Error('লাইব্রেরি লোড হয়নি, ইন্টারনেট চেক করুন'));
   document.head.appendChild(s);
 });
-const EMPTY = () => ({members:[], meals:{}, bazar:[], deposits:[], eggs:{}, food:{}, blist:{}, end:''});
+const EMPTY = () => ({members:[], meals:{}, bazar:[], extra:[], deposits:[], eggs:{}, food:{}, blist:{}, end:''});
 const SLOT = {b:'সকাল', l:'দুপুর', n:'রাত'};
 const OTHERS = [['cmp','অভিযোগ'],['meal','মিল'],['today','চলমান মিল'],['food','খাবার'],['bazar','বাজার'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ'],['req','অনুরোধ'],['rcpt','রিসিট'],['mgr','ম্যানেজার']];
 
 let tab = 'sum', lastSub = '', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
 let day = '', bDraft = null, START = '', pid = '', PERIODS = [], CNT = {}, MDATE = '', SEL = null, EDIT = null, QS = '';
+let BZ_SUB = 'main', EX_EDIT = null;
 let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [], authReady = false;
 let ACC = null;
 let REQS = [], ALLOWED_LIST = [];
@@ -329,7 +329,7 @@ function paintTabs() {
 }
 const goHandler = e => {
   const b = e.target.closest('[data-go]'); if (!b) return;
-  tab = b.dataset.go; EDIT = null;
+  tab = b.dataset.go; EDIT = null; EX_EDIT = null; BZ_SUB = 'main';
   if (tab !== 'list' && tab !== 'sum') lastSub = tab;
   if (tab === 'log') watchLogs();
   if (tab === 'req') { loadReqs(); return; }
@@ -472,19 +472,26 @@ function subPeriod(newStart) {
   unsubM = onSnapshot(ref, async s => {
     const d = s.exists() ? s.data() : null;
     if (!d && canWrite) {
-      try { await setDoc(ref, {...EMPTY(), end: defEnd(START)}); }
+      try {
+        let base = [];
+        try {
+          const ms = await getDoc(membersRef);
+          if (ms.exists()) base = (ms.data().list || []).map((n, i) => ({id: 'm' + i + Date.now().toString(36), name: n}));
+        } catch (e) {}
+        await setDoc(ref, {...EMPTY(), members: base, end: defEnd(START)});
+      }
       catch (e) { alert('নতুন সময়কাল সেভ হয়নি: ' + (e.code || '')); }
       return;
     }
     const x = d || {};
-    S = {members: x.members || [], meals: x.meals || {}, bazar: x.bazar || [], deposits: x.deposits || [],
+    S = {members: x.members || [], meals: x.meals || {}, bazar: x.bazar || [], extra: x.extra || [], deposits: x.deposits || [],
          eggs: x.eggs || {}, food: x.food || {}, blist: x.blist || {}, end: x.end || defEnd(START)};
     if (day < START || day > S.end) day = dflt();
     loaded = true;
     const a = document.activeElement, cl = a && a.classList;
     if (cl && cl.contains('eg') && tab === 'egg') recalcEgg();
     else if (cl && cl.contains('eg') && tab === 'meal') recalcMeal();
-    else if (cl && (cl.contains('fd') || cl.contains('bi') || cl.contains('tk') || cl.contains('ren') || cl.contains('mdt') || cl.contains('qs'))) {}
+    else if (cl && (cl.contains('fd') || cl.contains('tk') || cl.contains('ren') || cl.contains('mdt') || cl.contains('qs') || cl.contains('ex'))) {}
     else render();
   }, () => { $('#view').innerHTML = '<div class="c mu">ডেটা পড়া যায়নি (লগইন বা Firebase সেটআপ চেক করুন)।</div>'; });
 }
@@ -782,7 +789,7 @@ function settingsView(v) {
   const sv = `<ol class="svc">
     <li>মেসের মিল (সকাল, দুপুর, রাত) ও সর্বমোট হিসাব</li>
     <li>চলমান মিল থেকে এক ক্লিকে মিলের হিসাবে যোগ</li>
-    <li>বাজার খরচ ও JPG ডাউনলোড</li>
+    <li>বাজার খরচ, অতিরিক্ত বাজার ও JPG ডাউনলোড</li>
     <li>সদস্যের জমা ও নিজের দেনা-পাওনার বিস্তারিত</li>
     <li>খাবারের তালিকা ও ডিমের হিসাব</li>
     <li>সারাংশে নাম খুঁজে নেওয়া</li>
@@ -819,6 +826,64 @@ function settingsView(v) {
     const old = S.end; S.end = v2; save(`সময়কাল শেষ তারিখ | ${fmtD(old)} → ${fmtD(v2)}`);
   };
   v.querySelectorAll('[data-back]').forEach(b => b.onclick = () => { tab = 'sum'; render(); });
+}
+
+/* ---------- অতিরিক্ত বাজার ---------- */
+function exPaint(v) {
+  const list = (S.extra || []).map((x, i) => ({...x, i})).reverse();
+  const isEd = EX_EDIT !== null;
+  const ed = isEd ? (S.extra[EX_EDIT] || {}) : {};
+  const form = canWrite ? `<div class="c">
+    <div class="mu" style="margin-bottom:8px">${isEd ? 'এডিট করছেন' : 'নতুন অতিরিক্ত বাজার'}</div>
+    <div class="f"><input type="date" id="exd" value="${esc(ed.d || dflt())}" ${rng()}><select id="exw">${opts()}</select></div>
+    <div class="f"><input id="exn" placeholder="জিনিসের নাম (যেমন: হলুদ গুঁড়া)" value="${esc(ed.name || '')}"><input type="number" id="exa" placeholder="টাকা" inputmode="decimal" value="${ed.amt ?? ''}"></div>
+    <div class="f"><input id="exnote" placeholder="কোথা থেকে/কে আনল (ঐচ্ছিক)" value="${esc(ed.note || '')}"></div>
+    <button class="p" id="exsave">${isEd ? 'আপডেট করুন' : 'যোগ করুন'}</button>
+    ${isEd ? ' <button class="s" id="excancel">বাতিল</button>' : ''}
+  </div>` : `<div class="c mu">অতিরিক্ত বাজার যোগ বা বদলাতে ম্যানেজার হিসেবে লগইন করুন।</div>`;
+  const total = (S.extra || []).reduce((a, b) => a + (b.amt || 0), 0);
+  const rows = list.map(x => `<div class="r" style="align-items:flex-start">
+    <div style="flex:1;min-width:0"><div><b>${esc(x.name || '')}</b> <span class="mu">· ${esc(fmtD(x.d || ''))} · ${esc(nmN(x.id))}</span></div>
+    ${x.note ? `<div class="mu">${esc(x.note)}</div>` : ''}</div>
+    <div style="white-space:nowrap"><b>৳${num(x.amt || 0)}</b>
+    ${canWrite ? ` <button class="s" data-exedit="${x.i}">এডিট</button> <button class="x" data-exdel="${x.i}">✕</button>` : ''}</div></div>`).join('');
+  v.innerHTML = `${form}<div class="c"><div class="r" style="border:0"><b>তালিকা</b><span><b>মোট ৳${num(total)}</b></span></div>
+    ${rows || '<div class="mu">এখনো কোনো অতিরিক্ত বাজার নেই</div>'}</div>`;
+  if (canWrite) {
+    const sv = $('#exsave');
+    if (sv) sv.onclick = exSave;
+    const cc = $('#excancel');
+    if (cc) cc.onclick = () => { EX_EDIT = null; render(); };
+    v.querySelectorAll('[data-exedit]').forEach(b => b.onclick = () => { EX_EDIT = +b.dataset.exedit; render(); });
+    v.querySelectorAll('[data-exdel]').forEach(b => b.onclick = () => exDel(+b.dataset.exdel));
+  }
+}
+function rng() { return `min="${START}" max="${S.end}"`; }
+async function exSave() {
+  const name = ($('#exn').value || '').trim();
+  const amt = parseFloat($('#exa').value);
+  const id = $('#exw').value;
+  const d = $('#exd').value || dflt();
+  if (!name) return alert('জিনিসের নাম লিখুন');
+  if (!(amt > 0)) return alert('টাকার পরিমাণ লিখুন');
+  if (!id) return alert('সদস্য বেছে নিন');
+  const note = ($('#exnote').value || '').trim();
+  const item = {d, id, name, amt, note};
+  const list = (S.extra || []).slice();
+  if (EX_EDIT !== null) list[EX_EDIT] = item; else list.push(item);
+  S.extra = list;
+  const was = EX_EDIT;
+  EX_EDIT = null;
+  await save(was !== null ? `অতিরিক্ত বাজার এডিট | ${d} | ${name} ৳${amt}` : `অতিরিক্ত বাজার যোগ | ${d} | ${name} ৳${amt}`);
+  render();
+}
+async function exDel(i) {
+  if (!confirm('এই অতিরিক্ত বাজার মুছবেন?')) return;
+  const it = S.extra[i];
+  S.extra = S.extra.filter((_, j) => j !== i);
+  EX_EDIT = null;
+  await save(`অতিরিক্ত বাজার মুছেছে | ${it.name} ৳${it.amt}`);
+  render();
 }
 
 function render() {
@@ -864,13 +929,13 @@ function render() {
   const addBtn = (tab === 'today' && canWrite) ? '<button class="p" id="addm">মিলে যোগ</button>' : '';
   v.innerHTML = `<div class="c" style="padding:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="g" data-go="list">বের হোন</button>${addBtn}</div><div id="sub"></div>`;
   v = $('#sub');
-  const dis = canWrite ? '' : 'disabled', rng = `min="${START}" max="${S.end}"`;
+  const dis = canWrite ? '' : 'disabled', rngA = `min="${START}" max="${S.end}"`;
   if ($('#addm')) $('#addm').onclick = addToMeal;
 
   if (tab === 'meal') {
     const dm = S.meals[day] || {}, mc = mealTotals(), tot = Object.values(mc).reduce((a, b) => a + b, 0);
     const inp = (id, k) => `<input type="number" min="0" step="0.5" inputmode="decimal" enterkeyhint="next" class="eg" data-m="${esc(id)}" data-k="${k}" value="${mealObj(dm[id])[k] ?? ''}" placeholder="0" ${dis}>`;
-    v.innerHTML = `<div class="c"><div class="f"><label class="mu">তারিখ<br><input type="date" id="dd" value="${day}" ${rng} style="width:100%"></label></div>
+    v.innerHTML = `<div class="c"><div class="f"><label class="mu">তারিখ<br><input type="date" id="dd" value="${day}" ${rngA} style="width:100%"></label></div>
     <div class="sc"><table class="et"><tr><th>নাম</th><th>সকাল</th><th>দুপুর</th><th>রাত</th><th>সর্বমোট</th></tr>
     ${S.members.map((m, i) => `<tr><td>${i + 1}. ${esc(m.name)}</td><td>${inp(m.id, 'b')}</td><td>${inp(m.id, 'l')}</td><td>${inp(m.id, 'n')}</td><td><b data-mt="${esc(m.id)}">${num(mc[m.id])}</b></td></tr>`).join('') || '<tr><td colspan="5" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
     <tr><td><b>মোট</b></td><td></td><td></td><td></td><td><b id="mtt">${num(tot)}</b></td></tr></table></div>
@@ -925,9 +990,14 @@ function render() {
     });
 
   } else if (tab === 'bazar') {
-    const form = `<div class="c">${canWrite ? `<div class="f"><input type="date" id="ad" value="${dflt()}" ${rng}><select id="aw">${opts()}</select><input type="number" id="aa" placeholder="টাকা" inputmode="decimal"><input id="an" placeholder="কী কিনলেন"></div><button class="p" id="ab">যোগ করুন</button>` : `<span class="mu">যোগ করতে ম্যানেজার হিসেবে লগইন করুন</span>`}</div>`;
+    const sub = `<div class="subtab"><button class="tb${BZ_SUB==='main'?' on':''}" data-bz="main">বাজার</button><button class="tb${BZ_SUB==='extra'?' on':''}" data-bz="extra">অতিরিক্ত বাজার</button></div>`;
+    v.innerHTML = sub + `<div id="bzbody"></div>`;
+    v.querySelectorAll('[data-bz]').forEach(b => b.onclick = () => { BZ_SUB = b.dataset.bz; EX_EDIT = null; render(); });
+    const body = $('#bzbody');
+    if (BZ_SUB === 'extra') { exPaint(body); return; }
+    const form = `<div class="c">${canWrite ? `<div class="f"><input type="date" id="ad" value="${dflt()}" ${rngA}><select id="aw">${opts()}</select><input type="number" id="aa" placeholder="টাকা" inputmode="decimal"><input id="an" placeholder="কী কিনলেন"></div><button class="p" id="ab">যোগ করুন</button>` : `<span class="mu">যোগ করতে ম্যানেজার হিসেবে লগইন করুন</span>`}</div>`;
     const list = S.bazar.map((x, i) => ({...x, i})).reverse();
-    v.innerHTML = form + `<div class="c">${list.map(x => `<div class="r"><span>${esc(x.d)} · ${esc(nmN(x.id))}${x.note ? ' · ' + esc(x.note) : ''}</span><span><b>৳${num(x.amt)}</b> ${canWrite ? `<button class="x" data-del="${x.i}">✕</button>` : ''}</span></div>`).join('') || '<div class="mu">এখনো কোনো বাজার খরচ নেই</div>'}</div>`;
+    body.innerHTML = form + `<div class="c">${list.map(x => `<div class="r"><span>${esc(x.d)} · ${esc(nmN(x.id))}${x.note ? ' · ' + esc(x.note) : ''}</span><span><b>৳${num(x.amt)}</b> ${canWrite ? `<button class="x" data-del="${x.i}">✕</button>` : ''}</span></div>`).join('') || '<div class="mu">এখনো কোনো বাজার খরচ নেই</div>'}</div>`;
     if (canWrite) {
       $('#ab').onclick = () => {
         const amt = parseFloat($('#aa').value), id = $('#aw').value;
@@ -935,7 +1005,7 @@ function render() {
         const o = {d: $('#ad').value || dflt(), id, amt, note: ($('#an').value || '').trim()};
         S.bazar.push(o); save(`বাজার যোগ | ${o.d} | ${nm(id)} ৳${amt}${o.note ? ' | ' + o.note : ''}`);
       };
-      v.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
+      body.querySelectorAll('[data-del]').forEach(b => b.onclick = () => {
         if (!confirm('মুছে ফেলবেন?')) return;
         const it = S.bazar[+b.dataset.del];
         S.bazar.splice(+b.dataset.del, 1);
@@ -950,7 +1020,7 @@ function render() {
     });
     const gt = rows.reduce((a, r) => a + r.t, 0);
     v.innerHTML = `<div class="c" style="padding:8px"><input id="qs" value="${esc(QS)}" placeholder="সদস্যের নাম খুঁজুন…" style="width:100%"></div>
-    <div class="c">${canWrite ? `<div class="f"><input type="date" id="ad" value="${dflt()}" ${rng}><select id="aw">${opts()}</select><input type="number" id="aa" placeholder="টাকা" inputmode="decimal"></div><button class="p" id="ab">যোগ করুন</button>` : `<span class="mu">যোগ করতে ম্যানেজার হিসেবে লগইন করুন</span>`}</div>
+    <div class="c">${canWrite ? `<div class="f"><input type="date" id="ad" value="${dflt()}" ${rngA}><select id="aw">${opts()}</select><input type="number" id="aa" placeholder="টাকা" inputmode="decimal"></div><button class="p" id="ab">যোগ করুন</button>` : `<span class="mu">যোগ করতে ম্যানেজার হিসেবে লগইন করুন</span>`}</div>
     <div class="c sc"><table class="dp" id="deptb"><tr><th>নাম</th><th>জমা</th><th>সর্বমোট</th></tr>
     ${rows.map((r, i) => `<tr><td class="dn">${i + 1}. ${esc(r.m.name)}</td><td>${r.l.map(x => `<span>${num(x.amt)}${canWrite ? ` <button class="x" data-del="${x.i}">✕</button>` : ''}</span>`).join(' + ') || '<span class="mu">-</span>'}</td><td><b>৳${num(r.t)}</b></td></tr>`).join('') || '<tr><td colspan="3" class="mu">আগে সদস্য যোগ করুন</td></tr>'}
     <tr><td><b>মোট</b></td><td></td><td><b>৳${num(gt)}</b></td></tr></table>
