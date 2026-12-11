@@ -135,7 +135,7 @@ const loadLib = (url, ok) => new Promise((res, rej) => {
 });
 const EMPTY = () => ({members:[], meals:{}, bazar:[], deposits:[], eggs:{}, food:{}, blist:{}, end:''});
 const SLOT = {b:'সকাল', l:'দুপুর', n:'রাত'};
-const OTHERS = [['cmp','অভিযোগ'],['sync','সদস্য সংরক্ষণ'],['meal','মিল'],['today','চলমান মিল'],['food','খাবার'],['bazar','বাজার'],['blist','বাজার লিস্ট'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ'],['req','অনুরোধ'],['rcpt','রিসিট'],['mgr','ম্যানেজার']];
+const OTHERS = [['cmp','অভিযোগ'],['sync','সদস্য সংরক্ষণ'],['pull','সদস্য আনুন'],['meal','মিল'],['today','চলমান মিল'],['food','খাবার'],['bazar','বাজার'],['blist','বাজার লিস্ট'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ'],['req','অনুরোধ'],['rcpt','রিসিট'],['mgr','ম্যানেজার']];
 
 let tab = 'sum', lastSub = '', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
 let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [], CNT = {}, MDATE = '', SEL = null, EDIT = null, QS = '';
@@ -471,9 +471,11 @@ function subPeriod(newStart) {
     const d = s.exists() ? s.data() : null;
     if (!d && canWrite) {
       try {
-        // নতুন মাসে সদস্য তালিকা config/members থেকে নেওয়া হবে
         let base = [];
-        try { const ms = await getDoc(membersRef); if (ms.exists()) base = (ms.data().list || []).map((n, i) => ({id: 'm' + i + Date.now().toString(36), name: n})); } catch (e) {}
+        try {
+          const ms = await getDoc(membersRef);
+          if (ms.exists()) base = (ms.data().list || []).map((n, i) => ({id: 'm' + i + Date.now().toString(36), name: n}));
+        } catch (e) {}
         await setDoc(ref, {...EMPTY(), members: base, end: defEnd(START)});
       }
       catch (e) { alert('নতুন সময়কাল সেভ হয়নি: ' + (e.code || '')); }
@@ -520,6 +522,22 @@ async function delLogs() {
 }
 
 // শুধু ওনার: এই মাসের সদস্যদের নাম config/members-এ সংরক্ষণ
+async function pullMembers() {
+  if (!isOwner) return alert('শুধু ওনার এটা করতে পারেন');
+  if (!ref) return alert('আগে একটি সময়কাল খুলুন');
+  try {
+    const ms = await getDoc(membersRef);
+    if (!ms.exists()) return alert('config/members-এ কোনো সদস্য নেই। আগে "সদস্য সংরক্ষণ" চাপুন।');
+    const names = ms.data().list || [];
+    if (!names.length) return alert('সদস্য তালিকা খালি।');
+    const ok = confirm(`${names.length} জন সদস্য এই মাসে যোগ হবে (বর্তমান ${S.members.length} জনের জায়গায়)। নিশ্চিত?`);
+    if (!ok) return;
+    S.members = names.map((n, i) => ({id: 'm' + i + Date.now().toString(36), name: n}));
+    await save(null);
+    alert(`${names.length} জন সদস্য যোগ হয়েছে।`);
+  } catch (e) { alert('সদস্য আনা যায়নি: ' + (e.code || e.message)); }
+}
+
 async function syncMembers() {
   if (!isOwner) return alert('শুধু ওনার এটা করতে পারেন');
   if (!S.members.length) return alert('আগে এই মাসে সদস্য যোগ করুন');
@@ -823,11 +841,12 @@ function render() {
   if (tab === 'log' && !canWrite) tab = 'sum';
   if (tab === 'cmp') return renderCmp(v);
   if (tab === 'sync') { if (isOwner) syncMembers(); tab = 'list'; }
+  if (tab === 'pull') { if (isOwner) pullMembers(); tab = 'list'; }
   if (tab === 'log') watchLogs();
   if (!loaded && tab !== 'list') { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
 
   if (tab === 'list') {
-    const items = OTHERS.filter(x => !((x[0] === 'log') && !canWrite) && !((x[0] === 'rcpt' || x[0] === 'mgr' || x[0] === 'req' || x[0] === 'sync') && !isOwner));
+    const items = OTHERS.filter(x => !((x[0] === 'log') && !canWrite) && !((x[0] === 'rcpt' || x[0] === 'mgr' || x[0] === 'req' || x[0] === 'sync' || x[0] === 'pull') && !isOwner));
     v.innerHTML = `<div class="c">${items.map(x => `<button class="vb${lastSub === x[0] ? ' on' : ''}" data-go="${x[0]}">${x[1]}</button>`).join('')}</div>`;
     return;
   }
@@ -1142,4 +1161,4 @@ function loginView(v) {
 updRole(); render();
 </script>
 </body>
-</html>
+  </html>
