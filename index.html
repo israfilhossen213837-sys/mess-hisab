@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="bn">
 <head>
-<meta charset="utf-8"> 
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>মেসের মিল হিসাব | Mess Hisab</title>
 <meta name="description" content="মেসের মিল, বাজার, জমা ও ডিমের হিসাব সহজ ভাষায়। Mess Hisab - মেস ম্যানেজমেন্ট।">
@@ -135,10 +135,10 @@ const loadLib = (url, ok) => new Promise((res, rej) => {
 });
 const EMPTY = () => ({members:[], meals:{}, bazar:[], deposits:[], eggs:{}, food:{}, blist:{}, end:''});
 const SLOT = {b:'সকাল', l:'দুপুর', n:'রাত'};
-const OTHERS = [['cmp','অভিযোগ'],['sync','সদস্য সংরক্ষণ'],['pull','সদস্য আনুন'],['meal','মিল'],['today','চলমান মিল'],['food','খাবার'],['bazar','বাজার'],['blist','বাজার লিস্ট'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ'],['req','অনুরোধ'],['rcpt','রিসিট'],['mgr','ম্যানেজার']];
+const OTHERS = [['cmp','অভিযোগ'],['meal','মিল'],['today','চলমান মিল'],['food','খাবার'],['bazar','বাজার'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ'],['req','অনুরোধ'],['rcpt','রিসিট'],['mgr','ম্যানেজার']];
 
 let tab = 'sum', lastSub = '', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
-let day = '', blDay = '', bDraft = null, START = '', pid = '', PERIODS = [], CNT = {}, MDATE = '', SEL = null, EDIT = null, QS = '';
+let day = '', bDraft = null, START = '', pid = '', PERIODS = [], CNT = {}, MDATE = '', SEL = null, EDIT = null, QS = '';
 let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [], authReady = false;
 let ACC = null;
 let REQS = [], ALLOWED_LIST = [];
@@ -465,19 +465,12 @@ function subPeriod(newStart) {
   if (!START) return;
   pid = START.endsWith('-01') ? START.slice(0, 7) : START;
   if (unsubM) unsubM();
-  loaded = false; day = ''; blDay = ''; bDraft = null; SEL = null;
+  loaded = false; day = ''; bDraft = null; SEL = null;
   ref = doc(fs, 'months', pid);
   unsubM = onSnapshot(ref, async s => {
     const d = s.exists() ? s.data() : null;
     if (!d && canWrite) {
-      try {
-        let base = [];
-        try {
-          const ms = await getDoc(membersRef);
-          if (ms.exists()) base = (ms.data().list || []).map((n, i) => ({id: 'm' + i + Date.now().toString(36), name: n}));
-        } catch (e) {}
-        await setDoc(ref, {...EMPTY(), members: base, end: defEnd(START)});
-      }
+      try { await setDoc(ref, {...EMPTY(), end: defEnd(START)}); }
       catch (e) { alert('নতুন সময়কাল সেভ হয়নি: ' + (e.code || '')); }
       return;
     }
@@ -521,7 +514,6 @@ async function delLogs() {
   } catch (e) { alert('লগ মুছতে পারেনি: ' + (e.code || '')); }
 }
 
-// শুধু ওনার: এই মাসের সদস্যদের নাম config/members-এ সংরক্ষণ
 async function pullMembers() {
   if (!isOwner) return alert('শুধু ওনার এটা করতে পারেন');
   if (!ref) return alert('আগে একটি সময়কাল খুলুন');
@@ -681,6 +673,14 @@ async function addToMeal() {
   alert(`${fmtD(d)} তারিখে মিলে যোগ হয়েছে। সবার চলমান মিল এখন বন্ধ (০)।`);
 }
 
+const PCSS = `<style>
+#pdfhost .rt{width:100%;border-collapse:collapse}
+#pdfhost .rt th,#pdfhost .rt td{border:1px solid #999;padding:4px 6px;font-size:13px;text-align:left;white-space:normal;vertical-align:top;color:#111;background:#fff}
+#pdfhost .rt th{background:#e9ecef}
+#pdfhost .rt td.sec{background:#dcefe4;font-weight:700}
+#pdfhost h2{margin:0 0 4px;font-size:20px}
+#pdfhost .sm{font-size:13px;color:#333;margin:2px 0}
+</style>`;
 async function makeJpg(title, items, fname) {
   await loadLib(H2C, () => window.html2canvas);
   const host = document.createElement('div');
@@ -694,15 +694,6 @@ async function makeJpg(title, items, fname) {
     document.body.appendChild(a); a.click(); a.remove();
   } finally { host.remove(); }
 }
-
-const PCSS = `<style>
-#pdfhost .rt{width:100%;border-collapse:collapse}
-#pdfhost .rt th,#pdfhost .rt td{border:1px solid #999;padding:4px 6px;font-size:13px;text-align:left;white-space:normal;vertical-align:top;color:#111;background:#fff}
-#pdfhost .rt th{background:#e9ecef}
-#pdfhost .rt td.sec{background:#dcefe4;font-weight:700}
-#pdfhost h2{margin:0 0 4px;font-size:20px}
-#pdfhost .sm{font-size:13px;color:#333;margin:2px 0}
-</style>`;
 function debtData() {
   const k = calc(), pos = k.rows.filter(r => r.bal > 0.005), neg = k.rows.filter(r => r.bal < -0.005), zero = k.rows.filter(r => Math.abs(r.bal) <= 0.005);
   const sp = pos.reduce((a, r) => a + r.bal, 0), sn = neg.reduce((a, r) => a - r.bal, 0), td = k.rows.reduce((a, r) => a + r.dep, 0);
@@ -789,7 +780,7 @@ function settingsView(v) {
   const sv = `<ol class="svc">
     <li>মেসের মিল (সকাল, দুপুর, রাত) ও সর্বমোট হিসাব</li>
     <li>চলমান মিল থেকে এক ক্লিকে মিলের হিসাবে যোগ</li>
-    <li>বাজার খরচ, বাজার লিস্ট ও JPG ডাউনলোড</li>
+    <li>বাজার খরচ ও JPG ডাউনলোড</li>
     <li>সদস্যের জমা ও নিজের দেনা-পাওনার বিস্তারিত</li>
     <li>খাবারের তালিকা ও ডিমের হিসাব</li>
     <li>সারাংশে নাম খুঁজে নেওয়া</li>
@@ -840,13 +831,11 @@ function render() {
   if ((tab === 'rcpt' || tab === 'mgr' || tab === 'req') && !isOwner) tab = 'sum';
   if (tab === 'log' && !canWrite) tab = 'sum';
   if (tab === 'cmp') return renderCmp(v);
-  if (tab === 'sync') { if (isOwner) syncMembers(); tab = 'list'; }
-  if (tab === 'pull') { if (isOwner) pullMembers(); tab = 'list'; }
   if (tab === 'log') watchLogs();
   if (!loaded && tab !== 'list') { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
 
   if (tab === 'list') {
-    const items = OTHERS.filter(x => !((x[0] === 'log') && !canWrite) && !((x[0] === 'rcpt' || x[0] === 'mgr' || x[0] === 'req' || x[0] === 'sync' || x[0] === 'pull') && !isOwner));
+    const items = OTHERS.filter(x => !((x[0] === 'log') && !canWrite) && !((x[0] === 'rcpt' || x[0] === 'mgr' || x[0] === 'req') && !isOwner));
     v.innerHTML = `<div class="c">${items.map(x => `<button class="vb${lastSub === x[0] ? ' on' : ''}" data-go="${x[0]}">${x[1]}</button>`).join('')}</div>`;
     return;
   }
@@ -952,32 +941,6 @@ function render() {
       });
     }
 
-  } else if (tab === 'blist') {
-    const bd = blDay || dflt(), items = bDraft || ((S.blist && S.blist[bd]) || []);
-    v.innerHTML = `<div class="c"><div class="f"><label class="mu">তারিখ<br><input type="date" id="bd" value="${bd}" ${rng} style="width:100%"></label></div>
-    ${canWrite ? `<div id="bl">${items.map((x, i) => `<div class="r"><input class="bi" value="${esc(x)}" style="flex:1"><button class="x" data-bx="${i}">✕</button></div>`).join('')}</div>
-    <div class="f" style="margin-top:8px"><input id="bn" placeholder="নতুন আইটেম (যেমন: আলু ২ কেজি)"><button class="s" id="ba">যোগ</button></div>
-    <button class="p" id="bsv">লিস্ট সেভ করুন</button>`
-    : (items.map((x, i) => `<div class="r"><span>${i + 1}. ${esc(x)}</span></div>`).join('') || '<div class="mu">এই তারিখে কোনো লিস্ট নেই</div>')}
-    <button class="s" id="bjd" style="margin-top:10px">JPG হিসেবে ডাউনলোড</button>
-    <div id="bmsg" class="mu" style="margin-top:6px"></div></div>`;
-    const cur = () => [...document.querySelectorAll('.bi')].map(i => i.value.trim()).filter(Boolean);
-    $('#bd').onchange = e => { blDay = e.target.value || dflt(); bDraft = null; render(); };
-    $('#bjd').onclick = async () => {
-      const msg = $('#bmsg'), list = canWrite ? cur() : items;
-      try { msg.textContent = 'তৈরি হচ্ছে…'; await makeJpg(`বাজার লিস্ট · ${fmtD(bd)}`, list, `bazar_${bd}.jpg`); msg.textContent = 'JPG ডাউনলোড শুরু হয়েছে'; }
-      catch (e) { msg.textContent = 'JPG তৈরি হয়নি: ' + (e.message || e); }
-    };
-    if (canWrite) {
-      $('#ba').onclick = () => { const val = $('#bn').value.trim(); if (!val) return; bDraft = [...cur(), val]; render(); };
-      v.querySelectorAll('[data-bx]').forEach(b => b.onclick = () => { const c = cur(); c.splice(+b.dataset.bx, 1); bDraft = c; render(); });
-      $('#bsv').onclick = () => {
-        const arr = cur(); S.blist = S.blist || {};
-        if (arr.length) S.blist[bd] = arr; else delete S.blist[bd];
-        bDraft = null; save(null);
-      };
-    }
-
   } else if (tab === 'dep') {
     const rows = S.members.map(m => {
       const l = S.deposits.map((x, i) => ({...x, i})).filter(x => x.id === m.id);
@@ -1036,9 +999,15 @@ function render() {
       if (canWrite && !editing) right += `<button class="x" data-rm="${esc(m.id)}">মুছুন</button>`;
       return `<div class="r" style="gap:6px">${left}<span style="white-space:nowrap">${right}</span></div>`;
     };
-    v.innerHTML = `<div class="c">${canWrite ? '<div class="f"><input id="mn" placeholder="সদস্যের নাম"></div><button class="p" id="mb">সদস্য যোগ</button>' : '<span class="mu">সদস্য বদলাতে ম্যানেজার হিসেবে লগইন করুন</span>'}</div>
+    const ownerBar = isOwner ? `<div class="f" style="margin-bottom:10px"><button class="s" id="syncBtn">সদস্য সংরক্ষণ</button><button class="s" id="pullBtn">সদস্য আনুন</button></div>
+      <div class="mu" style="margin-bottom:8px">সংরক্ষণ = এই মাসের সদস্য সব মাসের জন্য রাখা। আনুন = নতুন খালি মাসে সংরক্ষিত সদস্য বসানো।</div>` : '';
+    v.innerHTML = `<div class="c">${ownerBar}${canWrite ? '<div class="f"><input id="mn" placeholder="সদস্যের নাম"></div><button class="p" id="mb">সদস্য যোগ</button>' : '<span class="mu">সদস্য বদলাতে ম্যানেজার হিসেবে লগইন করুন</span>'}</div>
     <div class="c">${S.members.map((m, i) => rowHtml(m, i)).join('') || '<div class="mu">কোনো সদস্য নেই</div>'}</div>
     ${isOwner ? '<div class="mu" style="margin-top:-6px">▲ ▼ দিয়ে ক্রম বদলান। ✎ দিয়ে নামের বানান ঠিক করুন। এগুলো লগে যায় না।</div>' : ''}`;
+    if (isOwner) {
+      $('#syncBtn').onclick = syncMembers;
+      $('#pullBtn').onclick = pullMembers;
+    }
     if (canWrite) {
       const mb = $('#mb');
       if (mb) mb.onclick = () => { const nn = $('#mn').value.trim(); if (!nn) return; S.members.push({id: 'm' + Date.now().toString(36), name: nn}); save(`সদস্য যোগ | ${nn}`); };
@@ -1161,4 +1130,4 @@ function loginView(v) {
 updRole(); render();
 </script>
 </body>
-  </html>
+</html>
