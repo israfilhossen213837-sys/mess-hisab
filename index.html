@@ -6,32 +6,6 @@
 <title>মেসের মিল হিসাব | Mess Hisab</title>
 <meta name="description" content="মেসের মিল, বাজার, জমা ও ডিমের হিসাব সহজ ভাষায়। Mess Hisab - মেস ম্যানেজমেন্ট।">
 <style>
-html{-webkit-text-size-adjust:100%}
-img,svg,video{max-width:100%;height:auto}
-.w{max-width:960px;padding:0 16px 16px}
-@media(min-width:720px){
-  .big{grid-template-columns:repeat(3,1fr);gap:12px}
-  .big b{font-size:22px}
-  .vb{font-size:17px;padding:14px 18px}
-  .c{padding:16px}
-  .sc{overflow-x:auto}
-  th,td{padding:9px 10px}
-}
-@media(min-width:1024px){
-  .w{max-width:1100px}
-  .jt{font-size:32px}
-  #view{display:grid;grid-template-columns:1fr}
-  .c{padding:18px 20px}
-}
-@media(max-width:380px){
-  .w{padding:0 10px 12px}
-  .jt{font-size:24px}
-  .tb{padding:7px 11px}
-  table{font-size:13px}
-  th,td{padding:6px 4px}
-  button.p,button.s,button.g,button.lb{padding:8px 10px}
-}
-button,input,select,textarea{min-height:40px}
 :root{--bg:#f7f6f2;--card:#fff;--tx:#1d2420;--mu:#6b746e;--ac:#1f7a5a;--ln:#e2e0d8;--bad:#b3392f;--jt:#2a9fd6;--sel:#1e88e5}
 body.dark{--bg:#141816;--card:#1d2320;--tx:#e8ece9;--mu:#98a29b;--ac:#4cc79a;--ln:#2d3531;--bad:#ff8a7d;--jt:#9ee0ff;--sel:#1e88e5}
 @media(prefers-color-scheme:dark){body.auto{--bg:#141816;--card:#1d2320;--tx:#e8ece9;--mu:#98a29b;--ac:#4cc79a;--ln:#2d3531;--bad:#ff8a7d;--jt:#9ee0ff;--sel:#1e88e5}}
@@ -116,12 +90,12 @@ import {getFirestore,doc,getDoc,setDoc,deleteDoc,onSnapshot,getDocs,collection,q
 
 const OWNER = "israfilhossen213837@gmail.com";
 const firebaseConfig = {
-  apiKey: "AIzaSyBv7dOYUdHfj8dNVMB4xvXIGdSNqEdVD8Y",
-  authDomain: "hisab-bc90c.firebaseapp.com",
-  projectId: "hisab-bc90c",
-  storageBucket: "hisab-bc90c.firebasestorage.app",
-  messagingSenderId: "645312782716",
-  appId: "1:645312782716:web:09214ac0439e80304d44f9"
+  apiKey: "AIzaSyD2hVXZ-BbKR-DuuVoOHW3sGR0h0MJaaQg",
+  authDomain: "mess-hisab-d9e19.firebaseapp.com",
+  projectId: "mess-hisab-d9e19",
+  storageBucket: "mess-hisab-d9e19.firebasestorage.app",
+  messagingSenderId: "633993623993",
+  appId: "1:633993623993:web:153d250ebd51d211935e68"
 };
 const H2C = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
 const JSPDF = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
@@ -162,7 +136,8 @@ const loadLib = (url, ok) => new Promise((res, rej) => {
 });
 const EMPTY = () => ({members:[], meals:{}, bazar:[], extra:[], deposits:[], eggs:{}, food:{}, blist:{}, end:''});
 const SLOT = {b:'সকাল', l:'দুপুর', n:'রাত'};
-const OTHERS = [['cmp','অভিযোগ'],['meal','মিল'],['today','চলমান মিল'],['food','খাবার'],['bazar','বাজার'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ'],['req','অনুরোধ'],['rcpt','রিসিট'],['mgr','ম্যানেজার']];
+const BLOOD = ['A+','A-','B+','B-','AB+','AB-','O+','O-'];
+const OTHERS = [['cmp','অভিযোগ'],['prof','প্রোফাইল'],['meal','মিল'],['today','চলমান মিল'],['food','খাবার'],['bazar','বাজার'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য'],['log','লগ'],['req','অনুরোধ'],['rcpt','রিসিট'],['mgr','ম্যানেজার']];
 
 let tab = 'sum', lastSub = '', S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
 let day = '', bDraft = null, START = '', pid = '', PERIODS = [], CNT = {}, MDATE = '', SEL = null, EDIT = null, QS = '';
@@ -171,6 +146,7 @@ let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [], authRe
 let ACC = null;
 let REQS = [], ALLOWED_LIST = [];
 let CMP = [], CMP_LOADED = false, CMP_BUSY = false;
+let PROFILES = [], PEMAIL = {}, PROF_VIEW = null, PROF_LOADED = false, PROF_BUSY = false, PSQ = '', PHOTO_NEW = null;
 let THEME = store.get('theme') || 'auto';
 const dflt = () => { const t = today(); return (t >= START && t <= S.end) ? t : START; };
 
@@ -306,6 +282,144 @@ function renderCmp(v) {
   v.querySelectorAll('[data-cdel]').forEach(b => b.onclick = () => delCmp(b.dataset.cdel));
 }
 
+/* ---------- প্রোফাইল ---------- */
+async function loadProf() {
+  if (PROF_BUSY) return;
+  PROF_BUSY = true;
+  try {
+    const s = await getDocs(collection(fs, 'profiles'));
+    PROFILES = s.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'bn'));
+    PEMAIL = {};
+    if (isOwner) {
+      const e = await getDocs(collection(fs, 'pemail'));
+      e.docs.forEach(d => { PEMAIL[d.id] = d.data().email || ''; });
+    }
+  } catch (e) { PROFILES = []; alert('প্রোফাইল লোড হয়নি: ' + (e.code || '')); }
+  PROF_BUSY = false;
+  PROF_LOADED = true;
+  render();
+}
+function renderProf(v) {
+  if (!PROF_LOADED) {
+    v.innerHTML = '<div class="c mu">প্রোফাইল লোড হচ্ছে…</div>';
+    if (!PROF_BUSY) loadProf();
+    return;
+  }
+  if (PROF_VIEW === 'me') return profEditView(v);
+  if (PROF_VIEW) return profDetailView(v, PROF_VIEW);
+  v.innerHTML = `<div class="c" style="padding:8px"><button class="g" data-go="list">বের হোন</button></div>
+  <div class="c"><div class="f"><input id="psq" placeholder="নাম দিয়ে সার্চ করুন…" style="width:100%"></div>
+  <button class="p" id="pme">আমার প্রোফাইল</button></div>
+  <div class="c" id="plist"></div>`;
+  $('#pme').onclick = () => { PROF_VIEW = 'me'; PHOTO_NEW = null; render(); };
+  const q = $('#psq');
+  q.value = PSQ;
+  q.oninput = () => { PSQ = q.value; paintPList(); };
+  paintPList();
+}
+function paintPList() {
+  const box = $('#plist');
+  if (!box) return;
+  const t = (PSQ || '').trim().toLowerCase();
+  const list = PROFILES.filter(p => !t || (p.name || '').toLowerCase().includes(t));
+  box.innerHTML = list.map(p => {
+    const pic = p.photo ? `<img src="${p.photo}" style="width:42px;height:42px;border-radius:50%;object-fit:cover">` : `<div style="width:42px;height:42px;border-radius:50%;background:var(--ln)"></div>`;
+    const sub = [p.dept, p.sem ? p.sem + 'ম সেমিস্টার' : ''].filter(Boolean).join(' · ');
+    return `<div class="r" style="cursor:pointer" data-pv="${esc(p.id)}">${pic}<div style="flex:1;min-width:0"><b>${esc(p.name || '-')}</b>${p.id === user.uid ? ' <span class="mu">(আপনি)</span>' : ''}<div class="mu">${esc(sub)}</div></div></div>`;
+  }).join('') || '<div class="mu">কোনো প্রোফাইল পাওয়া যায়নি</div>';
+  box.querySelectorAll('[data-pv]').forEach(d => d.onclick = () => { PROF_VIEW = d.dataset.pv; render(); });
+}
+function profDetailView(v, id) {
+  const p = PROFILES.find(x => x.id === id) || {};
+  const pic = p.photo ? `<img src="${p.photo}" style="width:120px;height:120px;border-radius:50%;object-fit:cover">` : `<div style="width:120px;height:120px;border-radius:50%;background:var(--ln);margin:0 auto"></div>`;
+  const emailRow = isOwner ? `<span class="mu">ইমেইল (শুধু ওনার)</span><span>${esc(PEMAIL[id] || '—')}</span>` : '';
+  const editBtn = id === user.uid ? `<button class="p" id="pedit" style="margin-top:12px">প্রোফাইল এডিট</button>` : '';
+  v.innerHTML = `<div class="c" style="padding:8px"><button class="s" id="pback">← তালিকা</button></div>
+  <div class="c" style="text-align:center">${pic}
+    <div style="font-size:20px;font-weight:700;margin:10px 0">${esc(p.name || '-')}</div>
+    <div class="dl" style="text-align:left">
+      <span class="mu">ফোন</span><span>${esc(p.phone || '-')}</span>
+      <span class="mu">রক্তের গ্রুপ</span><span>${esc(p.blood || '-')}</span>
+      <span class="mu">ডিপার্টমেন্ট</span><span>${esc(p.dept || '-')}</span>
+      <span class="mu">সেমিস্টার</span><span>${p.sem ? p.sem + 'ম' : '-'}</span>
+      ${emailRow}
+    </div>${editBtn}
+  </div>`;
+  $('#pback').onclick = () => { PROF_VIEW = null; render(); };
+  const eb = $('#pedit');
+  if (eb) eb.onclick = () => { PROF_VIEW = 'me'; PHOTO_NEW = null; render(); };
+}
+function shrinkImg(file) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const s = Math.min(1, 160 / Math.max(img.width, img.height, 1));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.width * s));
+      c.height = Math.max(1, Math.round(img.height * s));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      res(c.toDataURL('image/jpeg', 0.8));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('ছবি পড়া যায়নি')); };
+    img.src = url;
+  });
+}
+function profEditView(v) {
+  const uid = user.uid;
+  const p = PROFILES.find(x => x.id === uid) || {};
+  const photo = PHOTO_NEW || p.photo || '';
+  const picHtml = photo
+    ? `<img id="pimg" src="${photo}" style="width:110px;height:110px;border-radius:50%;object-fit:cover">`
+    : `<div id="pimg" style="width:110px;height:110px;border-radius:50%;background:var(--ln);margin:0 auto"></div>`;
+  v.innerHTML = `<div class="c" style="padding:8px"><button class="s" id="pback">← তালিকা</button></div>
+  <div class="c">
+    <div style="text-align:center;margin-bottom:8px">${picHtml}</div>
+    <label class="mu">ছবি বদলান<br><input type="file" id="pfile" accept="image/*"></label>
+    <div class="f" style="margin-top:10px"><input id="pname" placeholder="প্রোফাইল নাম" value="${esc(p.name || '')}"></div>
+    <div class="f"><input id="pphone" placeholder="ফোন নম্বর" inputmode="tel" value="${esc(p.phone || '')}">
+      <select id="pblood"><option value="">রক্তের গ্রুপ</option>${BLOOD.map(b => `<option value="${b}" ${p.blood === b ? 'selected' : ''}>${b}</option>`).join('')}</select></div>
+    <div class="f"><input id="pdept" placeholder="ডিপার্টমেন্ট" value="${esc(p.dept || '')}">
+      <select id="psem"><option value="">সেমিস্টার</option>${[1,2,3,4,5,6,7,8].map(n => `<option value="${n}" ${String(p.sem) === String(n) ? 'selected' : ''}>${n}ম সেমিস্টার</option>`).join('')}</select></div>
+    <button class="p" id="psave">সেভ করুন</button>
+  </div>`;
+  $('#pback').onclick = () => { PROF_VIEW = null; PHOTO_NEW = null; render(); };
+  $('#psave').onclick = saveProfile;
+  $('#pfile').onchange = async e => {
+    const f = e.target.files[0];
+    if (!f) return;
+    try {
+      PHOTO_NEW = await shrinkImg(f);
+      $('#pimg').outerHTML = `<img id="pimg" src="${PHOTO_NEW}" style="width:110px;height:110px;border-radius:50%;object-fit:cover">`;
+    } catch (err) { alert(err.message); }
+  };
+}
+async function saveProfile() {
+  const uid = user.uid;
+  const name = ($('#pname').value || '').trim();
+  if (!name) return alert('নাম লিখুন');
+  const semVal = $('#psem').value;
+  const cur = PROFILES.find(x => x.id === uid) || {};
+  const data = {
+    name,
+    phone: ($('#pphone').value || '').trim(),
+    blood: $('#pblood').value || '',
+    dept: ($('#pdept').value || '').trim(),
+    sem: semVal ? parseInt(semVal, 10) : '',
+    photo: PHOTO_NEW || cur.photo || ''
+  };
+  try {
+    await setDoc(doc(fs, 'profiles', uid), data);
+    await setDoc(doc(fs, 'pemail', uid), {email: (user.email || '').toLowerCase()});
+  } catch (e) { alert('সেভ হয়নি: ' + (e.code || '')); return; }
+  PHOTO_NEW = null;
+  PROF_VIEW = uid;
+  PROF_LOADED = false;
+  alert('প্রোফাইল সেভ হয়েছে');
+  render();
+}
+
 function applyQ() {
   const t = (QS || '').trim().toLowerCase();
   const sumTb = $('#sumtb');
@@ -357,6 +471,7 @@ const goHandler = e => {
   const b = e.target.closest('[data-go]'); if (!b) return;
   tab = b.dataset.go; EDIT = null; EX_EDIT = null; BZ_SUB = 'main';
   if (tab !== 'list' && tab !== 'sum') lastSub = tab;
+  if (tab === 'prof') { PROF_VIEW = null; PROF_LOADED = false; }
   if (tab === 'log') watchLogs();
   if (tab === 'req') { loadReqs(); return; }
   render();
@@ -458,6 +573,7 @@ function stopData() {
   if (unsubL) { unsubL(); unsubL = null; }
   if (unsubO) { unsubO(); unsubO = null; }
   PERIODS = []; LOGS = []; CNT = {}; S = EMPTY(); SEL = null; EDIT = null; REQS = []; ALLOWED_LIST = []; CMP = []; CMP_LOADED = false;
+  PROFILES = []; PEMAIL = {}; PROF_LOADED = false; PROF_VIEW = null;
 }
 
 onAuthStateChanged(auth, async u => {
@@ -819,6 +935,7 @@ function settingsView(v) {
     <li>সদস্যের জমা ও নিজের দেনা-পাওনার বিস্তারিত</li>
     <li>খাবারের তালিকা ও ডিমের হিসাব</li>
     <li>সারাংশে নাম খুঁজে নেওয়া</li>
+    <li>প্রোফাইল তৈরি, এডিট ও নাম দিয়ে সার্চ</li>
     <li>অভিযোগ লেখা ও সবার অভিযোগ দেখা</li>
     <li>ওনারের জন্য PDF রিসিট ও JSON ব্যাকআপ</li>
     <li>ম্যানেজার ও অনুমোদিত সদস্য ব্যবস্থাপনা</li>
@@ -923,6 +1040,7 @@ function render() {
   if ((tab === 'rcpt' || tab === 'mgr' || tab === 'req') && !isOwner) tab = 'sum';
   if (tab === 'log' && !canWrite) tab = 'sum';
   if (tab === 'cmp') return renderCmp(v);
+  if (tab === 'prof') return renderProf(v);
   if (tab === 'log') watchLogs();
   if (!loaded && tab !== 'list') { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
 
