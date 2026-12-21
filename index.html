@@ -334,7 +334,7 @@ function profDetailView(v, id) {
   const pic = p.photo ? `<img src="${p.photo}" style="width:120px;height:120px;border-radius:50%;object-fit:cover">` : `<div style="width:120px;height:120px;border-radius:50%;background:var(--ln);margin:0 auto"></div>`;
   const emailRow = isOwner ? `<span class="mu">ইমেইল (শুধু ওনার)</span><span>${esc(PEMAIL[id] || '—')}</span>` : '';
   const editBtn = id === user.uid ? `<button class="p" id="pedit" style="margin-top:12px">প্রোফাইল এডিট</button>` : '';
-  v.innerHTML = `<div class="c" style="padding:8px"><button class="s" id="pback">← তালিকা</button></div>
+  v.innerHTML = `<div class="c" style="padding:8px"><button class="s" id="pback">বের হোন</button></div>
   <div class="c" style="text-align:center">${pic}
     <div style="font-size:20px;font-weight:700;margin:10px 0">${esc(p.name || '-')}</div>
     <div class="dl" style="text-align:left">
