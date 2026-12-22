@@ -18,6 +18,7 @@ input,select,textarea{font:inherit;padding:8px;border:1px solid var(--ln);border
 button{font:inherit}
 button.p{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:9px 14px}
 button.s{background:var(--card);border:1px solid var(--ln);color:var(--tx);border-radius:8px;padding:8px 12px}
+button.d{background:var(--bad);color:#fff;border:0;border-radius:8px;padding:9px 14px}
 button.lb{background:#fff;color:#1d2420;border:1px solid var(--ln);border-radius:8px;padding:8px;font-size:16px;flex:1 1 130px}
 button.lb.on{background:var(--sel);color:#fff;border-color:var(--sel)}
 button.x{background:none;border:0;color:var(--bad);padding:0 2px}
@@ -85,7 +86,7 @@ const store = {
 };
 
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendEmailVerification,signOut,sendPasswordResetEmail} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,sendEmailVerification,signOut,sendPasswordResetEmail,updatePassword,reauthenticateWithCredential,EmailAuthProvider} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {getFirestore,doc,getDoc,setDoc,deleteDoc,onSnapshot,getDocs,collection,query,orderBy,where,serverTimestamp,writeBatch} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const OWNER = "israfilhossen213837@gmail.com";
@@ -161,8 +162,6 @@ const SERVICES = [
 ];
 
 /* ---------- অবস্থা ও নেভিগেশন ---------- */
-// page: home | hisab | prof | ctrl | settings
-// sub: হোম/হিসাব/কন্ট্রোলের ভেতরের পাতা (null মানে তালিকা)
 let page = 'home', sub = null, PROF_VIEW = null, CMP_VIEW = null, BZ_SUB = 'main';
 let MENU_OPEN = false;
 let THEME = store.get('theme') || 'auto';
@@ -174,6 +173,14 @@ let ACC = null;
 let REQS = [], ALLOWED_LIST = [];
 let CMP = [], CMP_LOADED = false, CMP_BUSY = false;
 let PROFILES = [], PEMAIL = {}, PROF_LOADED = false, PROF_BUSY = false, PSQ = '', PHOTO_NEW = null;
+let PENDING_PROF = false, OWN = null;
+const PROF_FIELDS = [['photo','ছবি'],['name','নাম'],['phone','ফোন নম্বর'],['blood','রক্তের গ্রুপ'],['dept','ডিপার্টমেন্ট'],['sem','সেমিস্টার'],['donate','রক্তদানে ইচ্ছুক কিনা']];
+const profMissing = p => PROF_FIELDS.filter(([k]) => {
+  const v = p ? p[k] : undefined;
+  if (k === 'donate') return v !== 'yes' && v !== 'no';
+  if (k === 'sem') return !(Number(v) >= 1 && Number(v) <= 8);
+  return v === undefined || v === null || String(v).trim() === '';
+}).map(([, t]) => t);
 const dflt = () => { const t = today(); return (t >= START && t <= S.end) ? t : START; };
 
 function applyTheme() {
@@ -188,7 +195,6 @@ function setSt(s) {
   s = s || {};
   page = s.page || 'home'; sub = s.sub ?? null; PROF_VIEW = s.pv ?? null; CMP_VIEW = s.cv ?? null; BZ_SUB = s.bz || 'main';
 }
-// নতুন অবস্থা history-তে যোগ হয়; ফোনের ব্যাক বাটনে ঠিক আগের অবস্থাটি ফিরে আসে
 function nav(patch, after) {
   const next = {...getSt(), ...patch};
   const cur = getSt();
@@ -214,14 +220,14 @@ function inDetail() {
   return sub !== null;
 }
 function paintNav() {
-  const nav = $('#nav');
+  const nv = $('#nav');
   const ok = !!user && user.emailVerified && ACC === true;
-  if (!ok || inDetail()) { nav.innerHTML = ''; return; }
+  if (!ok || inDetail()) { nv.innerHTML = ''; return; }
   const items = [['home','home'],['hisab','hisab'],['prof','prof']];
   if (isOwner) items.push(['ctrl','ctrl']);
-  nav.innerHTML = `<div class="nav"><div class="navin">${items.map(([k, ic]) =>
+  nv.innerHTML = `<div class="nav"><div class="navin">${items.map(([k, ic]) =>
     `<button class="nb${page === k ? ' on' : ''}" data-nav="${k}" aria-label="${k}">${ICON[ic]}</button>`).join('')}</div></div>`;
-  nav.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => go(b.dataset.nav));
+  nv.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => go(b.dataset.nav));
 }
 let lastY = 0;
 window.addEventListener('scroll', () => {
@@ -247,20 +253,36 @@ async function refreshAcc() {
 async function sendReq() {
   const e = (user?.email || '').toLowerCase();
   if (!e) return;
+  let p = {};
+  try {
+    const s = await getDoc(doc(fs, 'profiles', user.uid));
+    p = s.exists() ? s.data() : {};
+  } catch (err) { alert('প্রোফাইল যাচাই হয়নি: ' + (err.code || '')); return; }
+  const miss = profMissing(p);
+  if (miss.length) return alert('আগে প্রোফাইল ১০০% পূরণ করুন। বাকি: ' + miss.join(', '));
   try {
     await setDoc(doc(fs, 'requests', e), {email: e, at: serverTimestamp()});
     alert('অনুরোধ পাঠানো হয়েছে। ওনার অনুমোদন দিলে "আবার চেক করুন" চাপুন।');
   } catch (err) {
     alert(err.code === 'permission-denied'
-      ? 'অনুরোধ আগেই পাঠানো হয়েছে। ওনার অনুমোদন দিলে "আবার চেক করুন" চাপুন।'
+      ? 'অনুরোধ পাঠানো যায়নি। প্রোফাইল সম্পূর্ণ আছে কিনা দেখুন।'
       : 'অনুরোধ পাঠানো যায়নি: ' + (err.code || ''));
   }
 }
 function pendingView(v) {
-  v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:10px">আপনার ইমেইল যাচাই হয়েছে। হিসাব দেখতে ওনারের অনুমোদন লাগবে।</div>
-  <button class="p" id="rq">অনুমোদনের অনুরোধ পাঠান</button> <button class="s" id="rc">আবার চেক করুন</button></div>`;
+  v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:10px">আপনার ইমেইল যাচাই হয়েছে। হিসাব দেখতে প্রথমে প্রোফাইল ১০০% পূরণ করুন, তারপর ওনারের কাছে অনুরোধ পাঠান।</div>
+  <button class="s" id="op">আমার প্রোফাইল পূরণ করুন</button> <button class="p" id="rq">অনুমোদনের অনুরোধ পাঠান</button> <button class="s" id="rc">আবার চেক করুন</button></div>`;
+  $('#op').onclick = openOwnProfile;
   $('#rq').onclick = sendReq;
   $('#rc').onclick = refreshAcc;
+}
+async function openOwnProfile() {
+  try {
+    const s = await getDoc(doc(fs, 'profiles', user.uid));
+    OWN = s.exists() ? s.data() : {};
+  } catch (e) { OWN = {}; }
+  PENDING_PROF = true; PHOTO_NEW = null;
+  render();
 }
 function errView(v) {
   v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:10px">ইন্টারনেট সংযোগ বা সার্ভারে সমস্যা হচ্ছে। সংযোগ দেখে আবার চেষ্টা করুন।</div>
@@ -427,6 +449,7 @@ function profDetailView(v, id) {
   const pic = p.photo ? `<img src="${p.photo}" style="width:120px;height:120px;border-radius:50%;object-fit:cover">` : `<div style="width:120px;height:120px;border-radius:50%;background:var(--ln);margin:0 auto"></div>`;
   const emailRow = isOwner ? `<span class="mu">ইমেইল (শুধু ওনার)</span><span>${esc(PEMAIL[id] || '—')}</span>` : '';
   const editBtn = id === user.uid ? `<button class="p" id="pedit" style="margin-top:12px">প্রোফাইল এডিট</button>` : '';
+  const delBtn = isOwner && id !== user.uid ? `<button class="d" id="pdel" style="margin-top:12px">প্রোফাইল মুছুন</button>` : '';
   c.innerHTML = `<div class="c" style="text-align:center">${pic}
     <div style="font-size:20px;font-weight:700;margin:10px 0">${esc(p.name || '-')}</div>
     <div class="dl" style="text-align:left">
@@ -434,11 +457,27 @@ function profDetailView(v, id) {
       <span class="mu">রক্তের গ্রুপ</span><span>${esc(p.blood || '-')}</span>
       <span class="mu">ডিপার্টমেন্ট</span><span>${esc(p.dept || '-')}</span>
       <span class="mu">সেমিস্টার</span><span>${esc(semLabel(p.sem) || '-')}</span>
+      <span class="mu">রক্তদানে ইচ্ছুক</span><span>${p.donate === 'yes' ? 'হ্যাঁ' : p.donate === 'no' ? 'না' : '-'}</span>
       ${emailRow}
-    </div>${editBtn}
+    </div>${editBtn}${delBtn}
   </div>`;
   const eb = $('#pedit');
   if (eb) eb.onclick = () => go('prof', null, {pv: 'me'});
+  const db = $('#pdel');
+  if (db) db.onclick = () => deleteProfile(id, p.name || '');
+}
+async function deleteProfile(id, name) {
+  if (!isOwner) return alert('শুধু ওনার মুছতে পারেন');
+  if (id === user.uid) return alert('নিজের প্রোফাইল মোছা যাবে না');
+  if (!confirm(`"${name || 'এই'}" প্রোফাইল স্থায়ীভাবে মুছবেন? এটি ফেরত আনা যাবে না।`)) return;
+  try {
+    await deleteDoc(doc(fs, 'profiles', id));
+    try { await deleteDoc(doc(fs, 'pemail', id)); } catch (e) {}
+    PROFILES = PROFILES.filter(x => x.id !== id);
+    delete PEMAIL[id];
+    alert('প্রোফাইল মুছে ফেলা হয়েছে');
+    nav({page: 'prof', pv: null});
+  } catch (e) { alert('মুছতে পারেনি: ' + (e.code || '')); }
 }
 function shrinkImg(file) {
   return new Promise((res, rej) => {
@@ -460,12 +499,14 @@ function shrinkImg(file) {
 function profEditView(v) {
   const c = frame(v);
   const uid = user.uid;
-  const p = PROFILES.find(x => x.id === uid) || {};
+  const p = PROFILES.find(x => x.id === uid) || OWN || {};
   const photo = PHOTO_NEW || p.photo || '';
   const picHtml = photo
     ? `<img id="pimg" src="${photo}" style="width:110px;height:110px;border-radius:50%;object-fit:cover">`
     : `<div id="pimg" style="width:110px;height:110px;border-radius:50%;background:var(--ln);margin:0 auto"></div>`;
-  c.innerHTML = `<div class="c">
+  const dv = (p.donate === 'yes' || p.donate === 'no') ? p.donate : '';
+  const back = PENDING_PROF ? `<div class="c" style="padding:8px"><button class="s" id="pback">← ফিরে যান</button></div>` : '';
+  c.innerHTML = `${back}<div class="c">
     <div style="text-align:center;margin-bottom:8px">${picHtml}</div>
     <label class="mu">ছবি বদলান<br><input type="file" id="pfile" accept="image/*"></label>
     <div class="f" style="margin-top:10px"><input id="pname" placeholder="প্রোফাইল নাম" value="${esc(p.name || '')}"></div>
@@ -473,8 +514,18 @@ function profEditView(v) {
       <select id="pblood"><option value="">রক্তের গ্রুপ</option>${BLOOD.map(b => `<option value="${b}" ${p.blood === b ? 'selected' : ''}>${b}</option>`).join('')}</select></div>
     <div class="f"><select id="pdept"><option value="">ডিপার্টমেন্ট</option>${DEPTS.map(d => `<option value="${esc(d)}" ${p.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
       <select id="psem"><option value="">সেমিস্টার</option>${SEMS.map((s, i) => `<option value="${i + 1}" ${String(p.sem) === String(i + 1) ? 'selected' : ''}>${s} সেমিস্টার</option>`).join('')}</select></div>
+    <div class="mu" style="margin:8px 0 4px">রক্তদানে ইচ্ছুক?</div>
+    <div class="f"><button class="${dv === 'yes' ? 'p' : 's'}" data-dn="yes">হ্যাঁ</button><button class="${dv === 'no' ? 'p' : 's'}" data-dn="no">না</button></div>
+    <input type="hidden" id="pdonate" value="${dv}">
+    <div class="mu" style="margin-bottom:8px">সব ঘর পূরণ না করলে প্রোফাইল সেভ হবে না এবং ওনারের কাছে অনুরোধ যাবে না।</div>
     <button class="p" id="psave">সেভ করুন</button>
   </div>`;
+  const pb = $('#pback');
+  if (pb) pb.onclick = () => { PENDING_PROF = false; PHOTO_NEW = null; render(); };
+  c.querySelectorAll('[data-dn]').forEach(b => b.onclick = () => {
+    $('#pdonate').value = b.dataset.dn;
+    c.querySelectorAll('[data-dn]').forEach(x => { x.className = x.dataset.dn === b.dataset.dn ? 'p' : 's'; });
+  });
   $('#psave').onclick = saveProfile;
   $('#pfile').onchange = async e => {
     const f = e.target.files[0];
@@ -487,23 +538,29 @@ function profEditView(v) {
 }
 async function saveProfile() {
   const uid = user.uid;
-  const name = ($('#pname').value || '').trim();
-  if (!name) return alert('নাম লিখুন');
   const semVal = $('#psem').value;
-  const cur = PROFILES.find(x => x.id === uid) || {};
+  const cur = PROFILES.find(x => x.id === uid) || OWN || {};
   const data = {
-    name,
+    name: ($('#pname').value || '').trim(),
     phone: ($('#pphone').value || '').trim(),
     blood: $('#pblood').value || '',
     dept: $('#pdept').value || '',
     sem: semVal ? parseInt(semVal, 10) : '',
+    donate: $('#pdonate').value || '',
     photo: PHOTO_NEW || cur.photo || ''
   };
-  try {
-    await setDoc(doc(fs, 'profiles', uid), data);
-    await setDoc(doc(fs, 'pemail', uid), {email: (user.email || '').toLowerCase()});
-  } catch (e) { alert('সেভ হয়নি: ' + (e.code || '')); return; }
-  PHOTO_NEW = null; PROF_LOADED = false;
+  const miss = profMissing(data);
+  if (miss.length) return alert('সব ঘর পূরণ করুন। বাকি: ' + miss.join(', '));
+  try { await setDoc(doc(fs, 'profiles', uid), data); }
+  catch (e) { alert('সেভ হয়নি: ' + (e.code || '')); return; }
+  try { await setDoc(doc(fs, 'pemail', uid), {email: (user.email || '').toLowerCase()}); } catch (e) {}
+  OWN = data; PHOTO_NEW = null; PROF_LOADED = false;
+  if (PENDING_PROF) {
+    PENDING_PROF = false;
+    alert('প্রোফাইল সেভ হয়েছে। এখন অনুরোধ পাঠান।');
+    render();
+    return;
+  }
   alert('প্রোফাইল সেভ হয়েছে');
   nav({pv: uid});
 }
@@ -800,11 +857,14 @@ function ctrlView(v) {
   if (!isOwner) { setSt({page: 'home'}); return homeView(v); }
   if (!sub) {
     v.innerHTML = `<div class="c">${[['req','অনুরোধ'],['rcpt','রিসিট'],['mgr','ম্যানেজার']].map(([k, t]) => `<button class="bk" data-k="${k}">${t}</button>`).join('')}</div>`;
-    v.querySelectorAll('[data-k]').forEach(b => b.onclick = () => go('ctrl', b.dataset.k, {}));
+    v.querySelectorAll('[data-k]').forEach(b => b.onclick = () => go('ctrl', b.dataset.k));
     return;
   }
   const c = frame(v);
-  if (sub === 'req') { if (!c.dataset.ld) { c.dataset.ld = '1'; loadReqs(); } return reqSub(c); }
+  if (sub === 'req') {
+    if (!c.dataset.ld) { c.dataset.ld = '1'; loadReqs(); }
+    return reqSub(c);
+  }
   if (sub === 'rcpt') return rcptSub(c);
   if (sub === 'mgr') return mgrSub(c);
 }
@@ -855,16 +915,34 @@ function mgrSub(c) {
 }
 
 /* ---------- সেটিং ---------- */
+async function changePassword() {
+  const cur = $('#pwCur').value, nw = $('#pwNew').value, cf = $('#pwCf').value;
+  if (!cur) return alert('বর্তমান পাসওয়ার্ড লিখুন');
+  if (nw.length < 6) return alert('নতুন পাসওয়ার্ড কমপক্ষে ৬ অক্ষর হতে হবে');
+  if (nw !== cf) return alert('নতুন পাসওয়ার্ড দুটি মেলেনি');
+  try {
+    await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, cur));
+    await updatePassword(user, nw);
+    alert('পাসওয়ার্ড বদলানো হয়েছে');
+    $('#pwCur').value = ''; $('#pwNew').value = ''; $('#pwCf').value = '';
+  } catch (e) {
+    alert('বদলানো যায়নি: ' + (e.code || e.message));
+  }
+}
 function settingsView(v) {
   const c = frame(v);
   const cur = THEME === 'dark' ? 'ডার্ক' : THEME === 'light' ? 'লাইট' : 'সিস্টেম অনুযায়ী';
   c.innerHTML = `<div class="c"><div class="r"><b>ডার্ক মোড</b><span class="mu">বর্তমান: ${cur}</span></div>
     <div class="f" style="margin:8px 0 0"><button class="lb${THEME === 'light' ? ' on' : ''}" data-th="light">লাইট</button><button class="lb${THEME === 'dark' ? ' on' : ''}" data-th="dark">ডার্ক</button><button class="lb${THEME === 'auto' ? ' on' : ''}" data-th="auto">সিস্টেম</button></div></div>
+  <div class="c"><div class="r" style="border:0"><b>পাসওয়ার্ড বদলান</b></div>
+    <div class="f" style="margin-top:8px"><input type="password" id="pwCur" placeholder="বর্তমান পাসওয়ার্ড"><input type="password" id="pwNew" placeholder="নতুন পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)"><input type="password" id="pwCf" placeholder="নতুন পাসওয়ার্ড আবার লিখুন"></div>
+    <button class="p" id="pwBtn">পাসওয়ার্ড বদলান</button></div>
   <div class="c"><div class="r" style="border:0"><b>তারিখ পরিবর্তন</b></div>
     ${canWrite ? `<div class="f" style="margin-top:8px"><label class="mu">শুরু<br><input type="date" id="st2" value="${START}" style="width:100%"></label><label class="mu">শেষ<br><input type="date" id="en2" value="${S.end}" style="width:100%"></label></div>
     <div class="mu">চালু সময়কাল পরিবর্তন করতে এখানে তারিখ বদলান। বদলালে সেটি সবার জন্য চালু হবে।</div>`
     : `<div class="mu" style="margin-top:6px">সময়কাল: ${fmtD(START)} – ${fmtD(S.end)}। বদলাতে ম্যানেজার বা ওনার হিসেবে লগইন করুন।</div>`}
     <div class="f" style="margin-top:8px"><select id="per2" style="width:100%"></select></div></div>`;
+  $('#pwBtn').onclick = changePassword;
   const per2 = $('#per2');
   if (per2) per2.innerHTML = '<option value="">আগের হিসাব দেখুন…</option>' + PERIODS.map(p => `<option value="${p.st}">${fmtD(p.st)} – ${fmtD(p.en)}</option>`).join('');
   if (per2) per2.onchange = () => { const s = per2.value; if (!s) return; subPeriod(s); go('home'); };
@@ -1024,6 +1102,7 @@ function stopData() {
   PERIODS = []; LOGS = []; CNT = {}; S = EMPTY(); SEL = null; EDIT = null; REQS = []; ALLOWED_LIST = [];
   CMP = []; CMP_LOADED = false;
   PROFILES = []; PEMAIL = {}; PROF_LOADED = false;
+  PENDING_PROF = false; OWN = null;
 }
 
 onAuthStateChanged(auth, async u => {
@@ -1392,7 +1471,7 @@ function render() {
   if (!user || !user.emailVerified) return loginView(v);
   if (ACC === null) { v.innerHTML = '<div class="c mu">অনুমতি যাচাই হচ্ছে…</div>'; return; }
   if (ACC === 'err') return errView(v);
-  if (ACC === false) return pendingView(v);
+  if (ACC === false) return PENDING_PROF ? profEditView(v) : pendingView(v);
   if (page === 'ctrl' && !isOwner) setSt({page: 'home'});
   if (sub === 'log' && !canWrite) sub = null;
   if (sub === 'log' && page === 'hisab') watchLogs();
