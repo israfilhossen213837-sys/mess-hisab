@@ -46,6 +46,7 @@ th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-s
 .lg{padding:8px 0;border-bottom:1px solid var(--ln);font-size:14px}.lg:last-child{border:0}
 .pos{color:var(--ac)}.neg{color:var(--bad)}.mu{color:var(--mu);font-size:13px}
 .dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;margin-top:4px}
+.cp{color:var(--sel);text-decoration:underline;cursor:pointer}
 .mbi{text-align:center;padding:18px 0 28px;color:#1f7a5a;font-weight:700;font-size:clamp(18px,6vw,28px);width:100%}
 .svc{padding-left:18px;margin:6px 0}.svc li{margin:6px 0}
 .menuBox{position:absolute;right:0;top:100%;margin-top:6px;background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:6px;z-index:50;min-width:180px}
@@ -90,6 +91,13 @@ import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmai
 import {getFirestore,doc,getDoc,setDoc,deleteDoc,onSnapshot,getDocs,collection,query,orderBy,where,serverTimestamp,writeBatch} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const OWNER = "israfilhossen213837@gmail.com";
+const PHONE_DOMAIN = "mess.local";
+const phoneOk = p => /^01\d{9}$/.test(p);
+const phoneToEmail = p => p + '@' + PHONE_DOMAIN;
+const isPhoneAcc = u => !!u && (u.email || '').toLowerCase().endsWith('@' + PHONE_DOMAIN);
+const phoneOf = u => isPhoneAcc(u) ? u.email.split('@')[0] : '';
+const vOK = u => !!u && (u.emailVerified || isPhoneAcc(u));
+
 const firebaseConfig = {
   apiKey: "AIzaSyD2hVXZ-BbKR-DuuVoOHW3sGR0h0MJaaQg",
   authDomain: "mess-hisab-d9e19.firebaseapp.com",
@@ -221,7 +229,7 @@ function inDetail() {
 }
 function paintNav() {
   const nv = $('#nav');
-  const ok = !!user && user.emailVerified && ACC === true;
+  const ok = vOK(user) && ACC === true;
   if (!ok || inDetail()) { nv.innerHTML = ''; return; }
   const items = [['home','home'],['hisab','hisab'],['prof','prof']];
   if (isOwner) items.push(['ctrl','ctrl']);
@@ -270,7 +278,7 @@ async function sendReq() {
   }
 }
 function pendingView(v) {
-  v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:10px">আপনার ইমেইল যাচাই হয়েছে। হিসাব দেখতে প্রথমে প্রোফাইল ১০০% পূরণ করুন, তারপর ওনারের কাছে অনুরোধ পাঠান।</div>
+  v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:10px">আপনার অ্যাকাউন্ট যাচাই হয়েছে। হিসাব দেখতে প্রথমে প্রোফাইল ১০০% পূরণ করুন, তারপর ওনারের কাছে অনুরোধ পাঠান।</div>
   <button class="s" id="op">আমার প্রোফাইল পূরণ করুন</button> <button class="p" id="rq">অনুমোদনের অনুরোধ পাঠান</button> <button class="s" id="rc">আবার চেক করুন</button></div>`;
   $('#op').onclick = openOwnProfile;
   $('#rq').onclick = sendReq;
@@ -447,13 +455,14 @@ function profDetailView(v, id) {
   const c = frame(v);
   const p = PROFILES.find(x => x.id === id) || {};
   const pic = p.photo ? `<img src="${p.photo}" style="width:120px;height:120px;border-radius:50%;object-fit:cover">` : `<div style="width:120px;height:120px;border-radius:50%;background:var(--ln);margin:0 auto"></div>`;
-  const emailRow = isOwner ? `<span class="mu">ইমেইল (শুধু ওনার)</span><span>${esc(PEMAIL[id] || '—')}</span>` : '';
+  const emailRow = isOwner ? `<span class="mu">ইমেইল / লগইন (শুধু ওনার)</span><span>${esc(PEMAIL[id] || '—')}</span>` : '';
   const editBtn = id === user.uid ? `<button class="p" id="pedit" style="margin-top:12px">প্রোফাইল এডিট</button>` : '';
   const delBtn = isOwner && id !== user.uid ? `<button class="d" id="pdel" style="margin-top:12px">প্রোফাইল মুছুন</button>` : '';
+  const phoneCell = p.phone ? `<span class="cp" id="pcopy" data-copy="${esc(p.phone)}">${esc(p.phone)}</span>` : '<span>-</span>';
   c.innerHTML = `<div class="c" style="text-align:center">${pic}
     <div style="font-size:20px;font-weight:700;margin:10px 0">${esc(p.name || '-')}</div>
     <div class="dl" style="text-align:left">
-      <span class="mu">ফোন</span><span>${esc(p.phone || '-')}</span>
+      <span class="mu">ফোন</span>${phoneCell}
       <span class="mu">রক্তের গ্রুপ</span><span>${esc(p.blood || '-')}</span>
       <span class="mu">ডিপার্টমেন্ট</span><span>${esc(p.dept || '-')}</span>
       <span class="mu">সেমিস্টার</span><span>${esc(semLabel(p.sem) || '-')}</span>
@@ -465,6 +474,12 @@ function profDetailView(v, id) {
   if (eb) eb.onclick = () => go('prof', null, {pv: 'me'});
   const db = $('#pdel');
   if (db) db.onclick = () => deleteProfile(id, p.name || '');
+  const cb = $('#pcopy');
+  if (cb) cb.onclick = async () => {
+    const t = cb.dataset.copy;
+    try { await navigator.clipboard.writeText(t); alert('নম্বর কপি হয়েছে: ' + t); }
+    catch (e) { alert('কপি হয়নি, নম্বরটি হাতে লিখে নিন: ' + t); }
+  };
 }
 async function deleteProfile(id, name) {
   if (!isOwner) return alert('শুধু ওনার মুছতে পারেন');
@@ -510,7 +525,7 @@ function profEditView(v) {
     <div style="text-align:center;margin-bottom:8px">${picHtml}</div>
     <label class="mu">ছবি বদলান<br><input type="file" id="pfile" accept="image/*"></label>
     <div class="f" style="margin-top:10px"><input id="pname" placeholder="প্রোফাইল নাম" value="${esc(p.name || '')}"></div>
-    <div class="f"><input id="pphone" placeholder="ফোন নম্বর" inputmode="tel" value="${esc(p.phone || '')}">
+    <div class="f"><input id="pphone" placeholder="ফোন নম্বর (01XXXXXXXXX)" inputmode="numeric" maxlength="11" value="${esc(p.phone || phoneOf(user))}">
       <select id="pblood"><option value="">রক্তের গ্রুপ</option>${BLOOD.map(b => `<option value="${b}" ${p.blood === b ? 'selected' : ''}>${b}</option>`).join('')}</select></div>
     <div class="f"><select id="pdept"><option value="">ডিপার্টমেন্ট</option>${DEPTS.map(d => `<option value="${esc(d)}" ${p.dept === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
       <select id="psem"><option value="">সেমিস্টার</option>${SEMS.map((s, i) => `<option value="${i + 1}" ${String(p.sem) === String(i + 1) ? 'selected' : ''}>${s} সেমিস্টার</option>`).join('')}</select></div>
@@ -551,6 +566,7 @@ async function saveProfile() {
   };
   const miss = profMissing(data);
   if (miss.length) return alert('সব ঘর পূরণ করুন। বাকি: ' + miss.join(', '));
+  if (!phoneOk(data.phone)) return alert('ফোন নম্বর ১১ সংখ্যার হতে হবে এবং 01 দিয়ে শুরু হতে হবে');
   try { await setDoc(doc(fs, 'profiles', uid), data); }
   catch (e) { alert('সেভ হয়নি: ' + (e.code || '')); return; }
   try { await setDoc(doc(fs, 'pemail', uid), {email: (user.email || '').toLowerCase()}); } catch (e) {}
@@ -869,10 +885,10 @@ function ctrlView(v) {
   if (sub === 'mgr') return mgrSub(c);
 }
 function reqSub(c) {
-  c.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">অপেক্ষমাণ অনুরোধ (যারা ইমেইল যাচাই করে অনুমোদন চেয়েছেন)</div>
+  c.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">অপেক্ষমাণ অনুরোধ (যারা অ্যাকাউন্ট খুলে অনুমোদন চেয়েছেন)</div>
   ${REQS.map(e => `<div class="r"><span style="word-break:break-all">${esc(e)}</span><span style="white-space:nowrap"><button class="p" data-ok="${esc(e)}">অনুমোদন</button> <button class="x" data-no="${esc(e)}">বাতিল</button></span></div>`).join('') || '<div class="mu">কোনো অনুরোধ নেই</div>'}
   <button class="s" id="rfr" style="margin-top:8px">রিফ্রেশ</button></div>
-  <div class="c"><div class="mu" style="margin-bottom:8px">অনুমোদিত ইমেইল (যারা হিসাব দেখতে পারবে)</div>
+  <div class="c"><div class="mu" style="margin-bottom:8px">অনুমোদিত অ্যাকাউন্ট (যারা হিসাব দেখতে পারবে)</div>
   <div class="f"><input id="aem" type="email" placeholder="ইমেইল লিখে সরাসরি যোগ করুন"><button class="s" id="aadd">যোগ</button></div>
   ${ALLOWED_LIST.map(e => `<div class="r"><span style="word-break:break-all">${esc(e)}</span>${e === OWNER.toLowerCase() ? '<span class="mu">ওনার</span>' : `<button class="x" data-rmA="${esc(e)}">সরান</button>`}</div>`).join('') || '<div class="mu">কেউ নেই</div>'}</div>`;
   $('#rfr').onclick = loadReqs;
@@ -903,7 +919,7 @@ function mgrSub(c) {
     } catch (e) { alert('সেভ হয়নি'); }
   };
   c.innerHTML = `<div class="c"><div class="f"><input id="me" type="email" placeholder="নতুন ম্যানেজারের ইমেইল"></div><button class="p" id="mad">ম্যানেজার যোগ</button>
-  <div class="mu" style="margin-top:8px">ম্যানেজারকে একই ইমেইল দিয়ে "নতুন অ্যাকাউন্ট" খুলে ইমেইল যাচাই করতে হবে। যোগ করলে তার ইমেইল অনুমোদিত তালিকায়ও যুক্ত হবে।</div></div>
+  <div class="mu" style="margin-top:8px">ম্যানেজারকে ইমেইল দিয়ে অ্যাকাউন্ট খুলে যাচাই করতে হবে। যোগ করলে তার ইমেইল অনুমোদিত তালিকায়ও যুক্ত হবে।</div></div>
   <div class="c">${mgrs.map(e => `<div class="r"><span>${esc(e)}</span><button class="x" data-rme="${esc(e)}">সরান</button></div>`).join('') || '<div class="mu">কোনো ম্যানেজার নেই</div>'}</div>`;
   $('#mad').onclick = async () => {
     const e = $('#me').value.trim().toLowerCase();
@@ -1025,11 +1041,11 @@ function frame(v) {
   return v.querySelector('#sub');
 }
 function updRole() {
-  const e = (user?.email || '').toLowerCase(), ok = !!user && user.emailVerified;
+  const e = (user?.email || '').toLowerCase(), ok = vOK(user);
   isOwner = ok && e === OWNER.toLowerCase();
   canWrite = isOwner || (ok && ACC === true && mgrs.includes(e));
   $('#role').textContent = !user ? 'ডেটা দেখতে লগইন করুন'
-    : !user.emailVerified ? 'ইমেইল যাচাই বাকি'
+    : !vOK(user) ? 'যাচাই বাকি'
     : ACC === false ? 'অনুমোদন বাকি'
     : isOwner ? 'ওনার' : canWrite ? 'ম্যানেজার' : 'সদস্য (শুধু দেখতে পারবেন)';
   paintNav();
@@ -1037,14 +1053,14 @@ function updRole() {
 function watchMgr() {
   if (unsubG) { unsubG(); unsubG = null; }
   mgrs = [];
-  if (user && user.emailVerified)
+  if (vOK(user))
     unsubG = onSnapshot(doc(fs, 'config', 'managers'),
       s => { mgrs = s.exists() ? (s.data().emails || []) : []; updRole(); render(); },
       () => { mgrs = []; updRole(); render(); });
 }
 function watchOff() {
   if (unsubO) { unsubO(); unsubO = null; }
-  if (!(user && user.emailVerified) || ACC !== true) return;
+  if (!vOK(user) || ACC !== true) return;
   unsubO = onSnapshot(offRef,
     s => {
       const d = s.exists() ? s.data() : {};
@@ -1108,12 +1124,12 @@ function stopData() {
 onAuthStateChanged(auth, async u => {
   user = u; authReady = true;
   try {
-    if (u && !u.emailVerified) {
+    if (u && !vOK(u)) {
       try { await withTimeout(u.reload(), 8000); await u.getIdToken(true); } catch (e) {}
       user = auth.currentUser;
     }
     watchMgr();
-    if (user && user.emailVerified) {
+    if (vOK(user)) {
       ACC = null; render();
       ACC = await probeAccess();
       setSt({page: 'home'});
@@ -1132,7 +1148,7 @@ onAuthStateChanged(auth, async u => {
 });
 
 function subPeriod(newStart) {
-  if (!(user && user.emailVerified) || ACC !== true) return;
+  if (!vOK(user) || ACC !== true) return;
   if (newStart) START = newStart;
   if (!START) return;
   pid = START.endsWith('-01') ? START.slice(0, 7) : START;
@@ -1435,32 +1451,39 @@ async function makePdf(kind) {
   finally { if (host) host.remove(); }
 }
 
-/* ---------- লগইন ---------- */
+/* ---------- লগইন (মোবাইল নম্বর) ---------- */
 function loginView(v) {
-  if (user && !user.emailVerified) {
-    v.innerHTML = `<div class="c">আপনার ইমেইলে (${esc(user.email)}) যাচাই লিংক পাঠানো হয়েছে। লিংকে ক্লিক করে নিচের বোতাম চাপুন। ইমেইল না পেলে স্প্যাম ফোল্ডার দেখুন।<br><br><button class="p" id="chk">যাচাই করেছি</button> <button class="s" id="rs">আবার পাঠান</button></div>`;
+  if (user && !vOK(user)) {
+    v.innerHTML = `<div class="c">আপনার ইমেইলে (${esc(user.email)}) যাচাই লিংক পাঠানো হয়েছে। লিংকে ক্লিক করে নিচের বোতাম চাপুন।<br><br><button class="p" id="chk">যাচাই করেছি</button> <button class="s" id="rs">আবার পাঠান</button> <button class="s" id="lo">লগআউট</button></div>`;
     $('#chk').onclick = async () => {
       try { await withTimeout(user.reload(), 8000); await user.getIdToken(true); } catch (e) {}
       user = auth.currentUser;
-      if (user && user.emailVerified) { watchMgr(); await refreshAcc(); }
+      if (vOK(user)) { watchMgr(); await refreshAcc(); }
       else alert('এখনো যাচাই হয়নি। ইমেইলের লিংকে ক্লিক করেছেন?');
     };
     $('#rs').onclick = () => sendEmailVerification(user).then(() => alert('যাচাইয়ের ইমেইল আবার পাঠানো হয়েছে')).catch(e => alert('পাঠানো যায়নি: ' + e.code));
+    $('#lo').onclick = () => signOut(auth);
     return;
   }
-  v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">হিসাব দেখতে লগইন করতে হবে। অ্যাকাউন্ট না থাকলে "নতুন অ্যাকাউন্ট" চাপুন।</div>
-  <div class="f"><input id="le" type="email" placeholder="ইমেইল"><input id="lp" type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)"></div>
-  <div class="f" style="margin-bottom:0;gap:10px"><button class="lb" id="li">লগইন</button><button class="lb" id="su">নতুন অ্যাকাউন্ট</button></div>
-  <div style="margin-top:22px;text-align:center"><button class="s" id="fp">পাসওয়ার্ড ভুলে গেছেন?</button></div></div>`;
-  const cred = () => [$('#le').value.trim(), $('#lp').value];
-  const pick = b => { document.querySelectorAll('.lb').forEach(x => x.classList.remove('on')); b.classList.add('on'); };
-  $('#li').onclick = () => { pick($('#li')); signInWithEmailAndPassword(auth, ...cred()).catch(e => alert('লগইন হয়নি: ' + e.code)); };
-  $('#su').onclick = async () => {
-    pick($('#su'));
-    try { const c = await createUserWithEmailAndPassword(auth, ...cred()); await sendEmailVerification(c.user); }
-    catch (e) { alert('অ্যাকাউন্ট হয়নি: ' + e.code); }
+  v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">হিসাব দেখতে মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে লগইন করুন। অ্যাকাউন্ট না থাকলে "নতুন অ্যাকাউন্ট" চাপুন।</div>
+  <div class="f"><input id="le" type="tel" inputmode="numeric" maxlength="11" placeholder="মোবাইল নম্বর (01XXXXXXXXX)"><input id="lp" type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)"></div>
+  <div class="f" style="margin-bottom:0;gap:10px"><button class="lb" id="li">লগইন</button><button class="lb" id="su">নতুন অ্যাকাউন্ট</button></div></div>`;
+  const get = () => {
+    const p = ($('#le').value || '').trim();
+    if (!phoneOk(p)) { alert('মোবাইল নম্বর ১১ সংখ্যার হতে হবে এবং 01 দিয়ে শুরু হতে হবে'); return null; }
+    const pw = $('#lp').value;
+    if (pw.length < 6) { alert('পাসওয়ার্ড কমপক্ষে ৬ অক্ষর হতে হবে'); return null; }
+    return [phoneToEmail(p), pw];
   };
-  $('#fp').onclick = () => { const e = $('#le').value.trim(); if (e) sendPasswordResetEmail(auth, e).then(() => alert('রিসেট ইমেইল পাঠানো হয়েছে')); else alert('আগে ইমেইল লিখুন'); };
+  $('#li').onclick = () => {
+    const c = get(); if (!c) return;
+    signInWithEmailAndPassword(auth, ...c).catch(e => alert('লগইন হয়নি: ' + e.code));
+  };
+  $('#su').onclick = async () => {
+    const c = get(); if (!c) return;
+    try { await createUserWithEmailAndPassword(auth, ...c); }
+    catch (e) { alert('অ্যাকাউন্ট হয়নি: ' + (e.code === 'auth/email-already-in-use' ? 'এই নম্বরে আগেই অ্যাকাউন্ট আছে, লগইন করুন' : e.code)); }
+  };
 }
 
 /* ---------- মূল রেন্ডার ---------- */
@@ -1468,7 +1491,7 @@ function render() {
   paintNav();
   const v = $('#view');
   if (!authReady) { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
-  if (!user || !user.emailVerified) return loginView(v);
+  if (!user || (!vOK(user))) return loginView(v);
   if (ACC === null) { v.innerHTML = '<div class="c mu">অনুমতি যাচাই হচ্ছে…</div>'; return; }
   if (ACC === 'err') return errView(v);
   if (ACC === false) return PENDING_PROF ? profEditView(v) : pendingView(v);
