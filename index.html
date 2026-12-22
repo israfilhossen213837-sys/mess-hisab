@@ -57,6 +57,11 @@ th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-s
 .nb.on{color:var(--ac);background:var(--bg)}
 .nb svg{display:block}
 .subtab{display:flex;gap:6px;margin-bottom:10px}
+.stack{display:flex;flex-direction:column;gap:10px}
+.step{display:flex;align-items:center;gap:12px;width:100%;padding:14px;border:1px solid var(--ln);border-radius:12px;background:var(--card);color:var(--tx);text-align:left;font:inherit;font-size:16px}
+.step .n{flex:0 0 32px;width:32px;height:32px;border-radius:50%;background:var(--ac);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
+.step small{display:block;color:var(--mu);font-size:13px}
+.lk{display:block;margin:14px auto 0;background:none;border:0;color:var(--mu);text-decoration:underline;font-size:13px;padding:8px}
 </style>
 </head>
 <body class="auto">
@@ -171,7 +176,7 @@ const SERVICES = [
 
 /* ---------- অবস্থা ও নেভিগেশন ---------- */
 let page = 'home', sub = null, PROF_VIEW = null, CMP_VIEW = null, BZ_SUB = 'main';
-let MENU_OPEN = false;
+let MENU_OPEN = false, OWNER_FORM = false;
 let THEME = store.get('theme') || 'auto';
 let S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
 let day = '', START = '', pid = '', PERIODS = [], CNT = {}, MDATE = '', SEL = null, EDIT = null, QS = '';
@@ -270,7 +275,7 @@ async function sendReq() {
   if (miss.length) return alert('আগে প্রোফাইল ১০০% পূরণ করুন। বাকি: ' + miss.join(', '));
   try {
     await setDoc(doc(fs, 'requests', e), {email: e, at: serverTimestamp()});
-    alert('অনুরোধ পাঠানো হয়েছে। ওনার অনুমোদন দিলে "আবার চেক করুন" চাপুন।');
+    alert('অনুরোধ পাঠানো হয়েছে। ওনার অনুমোদন দিলে "অনুমোদন চেক করুন" চাপুন।');
   } catch (err) {
     alert(err.code === 'permission-denied'
       ? 'অনুরোধ পাঠানো যায়নি। প্রোফাইল সম্পূর্ণ আছে কিনা দেখুন।'
@@ -278,8 +283,14 @@ async function sendReq() {
   }
 }
 function pendingView(v) {
-  v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:10px">আপনার অ্যাকাউন্ট যাচাই হয়েছে। হিসাব দেখতে প্রথমে প্রোফাইল ১০০% পূরণ করুন, তারপর ওনারের কাছে অনুরোধ পাঠান।</div>
-  <button class="s" id="op">আমার প্রোফাইল পূরণ করুন</button> <button class="p" id="rq">অনুমোদনের অনুরোধ পাঠান</button> <button class="s" id="rc">আবার চেক করুন</button></div>`;
+  v.innerHTML = `<div class="c">
+    <div class="mu" style="margin-bottom:12px">আপনার অ্যাকাউন্ট তৈরি হয়েছে। হিসাব দেখতে নিচের ধাপগুলো এক এক করে করুন।</div>
+    <div class="stack">
+      <button class="step" id="op"><span class="n">১</span><span>প্রোফাইল পূরণ করুন<small>সব ঘর পূরণ করা বাধ্যতামূলক</small></span></button>
+      <button class="step" id="rq"><span class="n">২</span><span>ওনারের কাছে অনুরোধ পাঠান<small>প্রোফাইল সম্পূর্ণ হলেই পাঠানো যাবে</small></span></button>
+      <button class="step" id="rc"><span class="n">৩</span><span>অনুমোদন চেক করুন<small>ওনার অনুমোদন দিলে এখানে চাপুন</small></span></button>
+    </div>
+  </div>`;
   $('#op').onclick = openOwnProfile;
   $('#rq').onclick = sendReq;
   $('#rc').onclick = refreshAcc;
@@ -889,10 +900,14 @@ function reqSub(c) {
   ${REQS.map(e => `<div class="r"><span style="word-break:break-all">${esc(e)}</span><span style="white-space:nowrap"><button class="p" data-ok="${esc(e)}">অনুমোদন</button> <button class="x" data-no="${esc(e)}">বাতিল</button></span></div>`).join('') || '<div class="mu">কোনো অনুরোধ নেই</div>'}
   <button class="s" id="rfr" style="margin-top:8px">রিফ্রেশ</button></div>
   <div class="c"><div class="mu" style="margin-bottom:8px">অনুমোদিত অ্যাকাউন্ট (যারা হিসাব দেখতে পারবে)</div>
-  <div class="f"><input id="aem" type="email" placeholder="ইমেইল লিখে সরাসরি যোগ করুন"><button class="s" id="aadd">যোগ</button></div>
+  <div class="f"><input id="aem" placeholder="ইমেইল বা মোবাইল নম্বর লিখে সরাসরি যোগ করুন"><button class="s" id="aadd">যোগ</button></div>
   ${ALLOWED_LIST.map(e => `<div class="r"><span style="word-break:break-all">${esc(e)}</span>${e === OWNER.toLowerCase() ? '<span class="mu">ওনার</span>' : `<button class="x" data-rmA="${esc(e)}">সরান</button>`}</div>`).join('') || '<div class="mu">কেউ নেই</div>'}</div>`;
   $('#rfr').onclick = loadReqs;
-  $('#aadd').onclick = () => { const e = $('#aem').value.trim().toLowerCase(); if (e) approve(e); };
+  $('#aadd').onclick = () => {
+    let e = $('#aem').value.trim().toLowerCase();
+    if (phoneOk(e)) e = phoneToEmail(e);
+    if (e) approve(e);
+  };
   c.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => approve(b.dataset.ok));
   c.querySelectorAll('[data-no]').forEach(b => b.onclick = () => rejectReq(b.dataset.no));
   c.querySelectorAll('[data-rmA]').forEach(b => b.onclick = () => removeAllowed(b.dataset.rmA));
@@ -1451,7 +1466,7 @@ async function makePdf(kind) {
   finally { if (host) host.remove(); }
 }
 
-/* ---------- লগইন (মোবাইল নম্বর) ---------- */
+/* ---------- লগইন ---------- */
 function loginView(v) {
   if (user && !vOK(user)) {
     v.innerHTML = `<div class="c">আপনার ইমেইলে (${esc(user.email)}) যাচাই লিংক পাঠানো হয়েছে। লিংকে ক্লিক করে নিচের বোতাম চাপুন।<br><br><button class="p" id="chk">যাচাই করেছি</button> <button class="s" id="rs">আবার পাঠান</button> <button class="s" id="lo">লগআউট</button></div>`;
@@ -1465,9 +1480,20 @@ function loginView(v) {
     $('#lo').onclick = () => signOut(auth);
     return;
   }
-  v.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">হিসাব দেখতে মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে লগইন করুন। অ্যাকাউন্ট না থাকলে "নতুন অ্যাকাউন্ট" চাপুন।</div>
-  <div class="f"><input id="le" type="tel" inputmode="numeric" maxlength="11" placeholder="মোবাইল নম্বর (01XXXXXXXXX)"><input id="lp" type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)"></div>
-  <div class="f" style="margin-bottom:0;gap:10px"><button class="lb" id="li">লগইন</button><button class="lb" id="su">নতুন অ্যাকাউন্ট</button></div></div>`;
+  v.innerHTML = `<div class="c">
+    <div class="mu" style="margin-bottom:10px">হিসাব দেখতে মোবাইল নম্বর ও পাসওয়ার্ড দিয়ে লগইন করুন।</div>
+    <div id="memF">
+      <div class="f"><input id="le" type="tel" inputmode="numeric" maxlength="11" placeholder="মোবাইল নম্বর (01XXXXXXXXX)"><input id="lp" type="password" placeholder="পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)"></div>
+      <div class="f" style="margin-bottom:0;gap:10px"><button class="p" id="li">লগইন</button><button class="s" id="su">নতুন অ্যাকাউন্ট</button></div>
+    </div>
+    <div id="ownF" style="display:${OWNER_FORM ? 'block' : 'none'};margin-top:16px;border-top:1px solid var(--ln);padding-top:12px">
+      <div class="mu" style="margin-bottom:8px">ওনার লগইন</div>
+      <div class="f"><input id="ole" type="email" placeholder="ওনারের ইমেইল"><input id="olp" type="password" placeholder="পাসওয়ার্ড"></div>
+      <button class="p" id="ol" style="width:100%">ওনার হিসেবে লগইন</button>
+    </div>
+    <button class="lk" id="tog">${OWNER_FORM ? 'সাধারণ লগইনে ফিরুন' : 'ওনার লগইন'}</button>
+  </div>`;
+  $('#tog').onclick = () => { OWNER_FORM = !OWNER_FORM; render(); };
   const get = () => {
     const p = ($('#le').value || '').trim();
     if (!phoneOk(p)) { alert('মোবাইল নম্বর ১১ সংখ্যার হতে হবে এবং 01 দিয়ে শুরু হতে হবে'); return null; }
@@ -1484,6 +1510,13 @@ function loginView(v) {
     try { await createUserWithEmailAndPassword(auth, ...c); }
     catch (e) { alert('অ্যাকাউন্ট হয়নি: ' + (e.code === 'auth/email-already-in-use' ? 'এই নম্বরে আগেই অ্যাকাউন্ট আছে, লগইন করুন' : e.code)); }
   };
+  $('#ol').onclick = () => {
+    const em = ($('#ole').value || '').trim().toLowerCase();
+    const pw = $('#olp').value;
+    if (em !== OWNER.toLowerCase()) return alert('এটি ওনারের ইমেইল নয়');
+    if (!pw) return alert('পাসওয়ার্ড লিখুন');
+    signInWithEmailAndPassword(auth, em, pw).catch(e => alert('লগইন হয়নি: ' + e.code));
+  };
 }
 
 /* ---------- মূল রেন্ডার ---------- */
@@ -1491,7 +1524,7 @@ function render() {
   paintNav();
   const v = $('#view');
   if (!authReady) { v.innerHTML = '<div class="c mu">লোড হচ্ছে…</div>'; return; }
-  if (!user || (!vOK(user))) return loginView(v);
+  if (!user || !vOK(user)) return loginView(v);
   if (ACC === null) { v.innerHTML = '<div class="c mu">অনুমতি যাচাই হচ্ছে…</div>'; return; }
   if (ACC === 'err') return errView(v);
   if (ACC === false) return PENDING_PROF ? profEditView(v) : pendingView(v);
