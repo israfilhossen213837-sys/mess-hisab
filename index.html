@@ -62,26 +62,30 @@ th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--ln);white-s
 .step .n{flex:0 0 32px;width:32px;height:32px;border-radius:50%;background:var(--ac);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
 .step small{display:block;color:var(--mu);font-size:13px}
 .lk{display:block;margin:14px auto 0;background:none;border:0;color:var(--mu);text-decoration:underline;font-size:13px;padding:8px}
-  button,.nb,.step,.lk,.bk,.vb,.lb{transition:background-color .12s ease,color .12s ease,border-color .12s ease,transform .08s ease;-webkit-tap-highlight-color:transparent}
-button:active,.nb:active,.step:active,.lk:active,.bk:active,.vb:active,.lb:active{filter:brightness(.85);transform:scale(.98)}
-button.p:active{background:color-mix(in srgb,var(--ac) 80%,#000)}
-button.d:active{background:color-mix(in srgb,var(--bad) 80%,#000)}
-button.s:active,.bk:active,.vb:active,.step:active{background:var(--ln)}
-button.lb:active,button.lb.on:active{background:var(--ln);color:var(--tx)}
-button.tb:active{background:var(--ln)}
-button.tb.on:active{background:color-mix(in srgb,var(--ac) 80%,#000);color:#fff}
-  button:active,.nb:active,.step:active,.lk:active,.bk:active,.vb:active,.lb:active{background:#1f7a5a !important;color:#fff !important;border-color:#1f7a5a !important;filter:none !important}
-button.p:active,button.g:active,button.tb.on:active,button.lb.on:active{background:#15583f !important;color:#fff !important;border-color:#15583f !important}
-button.d:active{background:#15583f !important;color:#fff !important;border-color:#15583f !important}
-.nb:active{background:#1f7a5a !important;color:#fff !important}
-.step:active .n{background:#15583f}
-  button,.nb,.step,.lk,.bk,.vb,.lb{transition:none !important;-webkit-tap-highlight-color:transparent}
+html body,html body.dark,html body.auto{--bg:#07100c;--card:#0e1915;--tx:#e8f3ee;--mu:#8fa69b;--ac:#4cc79a;--ln:#1f3a30;--bad:#ff8a7d}
+body,html body,html body.dark,html body.auto{background:radial-gradient(circle at 50% 0%,#12271f 0%,#07100c 60%),radial-gradient(rgba(74,199,154,.16) 1px,transparent 1.5px) 0 0/22px 22px,#07100c !important;color:var(--tx)}
+.c{background:linear-gradient(160deg,#0f1d17,#0a1410);border-color:var(--ln)}
+.svc-title{margin:14px 2px 8px;font-weight:700;color:var(--ac);letter-spacing:.3px}
+.svc-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.svc-card{position:relative;overflow:hidden;border:1px solid var(--ln);border-radius:14px;padding:12px;background:linear-gradient(160deg,#13241d,#0b1511);display:flex;flex-direction:column;gap:6px;min-height:112px}
+.svc-card:first-child{grid-column:1/-1;min-height:0}
+.svc-no{position:absolute;top:4px;right:10px;font-size:30px;font-weight:800;color:rgba(74,199,154,.13)}
+.svc-ic{font-size:22px;line-height:1}
+.svc-tx{font-size:13px;line-height:1.45;color:var(--tx)}
+@media(max-width:360px){.svc-grid{grid-template-columns:1fr}}
+.ann-box{background:linear-gradient(90deg,#0f2a20,#0b1a14);border:1px solid #1f6b50;border-radius:14px;padding:10px 12px;margin:8px 0 10px}
+.ann-h{display:flex;justify-content:space-between;align-items:center;font-weight:700;color:var(--ac);margin-bottom:6px}
+.ann-ed{background:none;border:1px solid var(--ac);color:var(--ac);border-radius:14px;padding:3px 12px;font-size:12px}
+.ann{overflow:hidden;white-space:nowrap;color:var(--tx)}
+.ann-track{display:inline-block;padding-left:100%;animation:annrun 14s linear infinite}
+@keyframes annrun{to{transform:translateX(-100%)}}
+button,.nb,.step,.lk,.bk,.vb,.lb{transition:none !important;-webkit-tap-highlight-color:transparent}
 button:active,.nb:active,.step:active,.lk:active,.bk:active,.vb:active,.lb:active{background:#1f7a5a !important;color:#fff !important;border-color:#1f7a5a !important;filter:none !important;transform:none !important}
 button.p:active,button.g:active,button.tb.on:active,button.lb.on:active,button.d:active{background:#15583f !important;color:#fff !important;border-color:#15583f !important}
 .step:active .n{background:#15583f !important}
-  #li{background:#e8f5ef !important;color:#1f7a5a !important;border:1px solid #1f7a5a !important}
+#li{background:#e8f5ef !important;color:#1f7a5a !important;border:1px solid #1f7a5a !important}
 #li:active{background:#1f7a5a !important;color:#fff !important;border-color:#1f7a5a !important}
-  #li,#su{border:1px solid #1f7a5a !important}
+#li,#su{border:1px solid #1f7a5a !important}
 </style>
 </head>
 <body class="auto">
@@ -193,12 +197,13 @@ const SERVICES = [
   'ম্যানেজার ও অনুমোদিত সদস্য ব্যবস্থাপনা',
   'ডার্ক বা লাইট মোড'
 ];
+const SVC_ICON = ['🍽️','⏱️','🛒','💰','🥚','🔎','👤','📝','🧾','🛡️','🌙'];
 
 /* ---------- অবস্থা ও নেভিগেশন ---------- */
 let page = 'home', sub = null, PROF_VIEW = null, CMP_VIEW = null, BZ_SUB = 'main';
 let MENU_OPEN = false, OWNER_FORM = false;
 let THEME = store.get('theme') || 'auto';
-let S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
+let S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, unsubA = null, loaded = false, started = false;
 let day = '', START = '', pid = '', PERIODS = [], CNT = {}, MDATE = '', SEL = null, EDIT = null, QS = '';
 let EX_EDIT = null;
 let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [], authReady = false;
@@ -207,6 +212,7 @@ let REQS = [], ALLOWED_LIST = [];
 let CMP = [], CMP_LOADED = false, CMP_BUSY = false;
 let PROFILES = [], PEMAIL = {}, PROF_LOADED = false, PROF_BUSY = false, PSQ = '', PHOTO_NEW = null;
 let PENDING_PROF = false, OWN = null;
+let ANN = '', ANN_EDIT = false;
 const PROF_FIELDS = [['photo','ছবি'],['name','নাম'],['phone','ফোন নম্বর'],['blood','রক্তের গ্রুপ'],['dept','ডিপার্টমেন্ট'],['sem','সেমিস্টার'],['donate','রক্তদানে ইচ্ছুক কিনা']];
 const profMissing = p => PROF_FIELDS.filter(([k]) => {
   const v = p ? p[k] : undefined;
@@ -367,20 +373,54 @@ async function allowAdd(e) {
   } catch (err) { alert('অনুমোদিত তালিকায় যোগ হয়নি: ' + (err.code || '')); }
 }
 
-/* ---------- হোম: অভিযোগ ও সেবা সমূহ ---------- */
+/* ---------- ঘোষণা ও সেবা সমূহ ---------- */
+function watchAnn() {
+  if (unsubA) return;
+  unsubA = onSnapshot(doc(fs, 'config', 'announce'),
+    s => { ANN = s.exists() ? (s.data().text || '') : ''; if (page === 'home' && !sub && !ANN_EDIT) render(); },
+    () => { ANN = ''; });
+}
+function annBar() {
+  const body = ANN_EDIT
+    ? `<textarea id="annTxt" rows="2" style="width:100%" placeholder="ঘোষণা লিখুন…">${esc(ANN)}</textarea>
+       <div class="f" style="margin:6px 0 0"><button class="p" id="annSave">সেভ</button><button class="s" id="annCancel">বাতিল</button></div>`
+    : `<div class="ann"><div class="ann-track">${esc(ANN || 'এখনো কোনো ঘোষণা নেই')}</div></div>`;
+  return `<div class="ann-box">
+    <div class="ann-h"><span>📢 ঘোষণা</span>${canWrite ? `<button class="ann-ed" id="annEd">${ANN_EDIT ? 'বন্ধ' : 'এডিট'}</button>` : ''}</div>
+    ${body}</div>`;
+}
+async function saveAnn() {
+  const t = ($('#annTxt').value || '').trim();
+  try {
+    await setDoc(doc(fs, 'config', 'announce'), {text: t});
+    ANN_EDIT = false;
+  } catch (e) { alert('সেভ হয়নি: ' + (e.code || '')); }
+  render();
+}
+function svcGrid() {
+  return `<div class="svc-grid">${SERVICES.map((s, i) =>
+    `<div class="svc-card"><span class="svc-no">${String(i + 1).padStart(2, '0')}</span><span class="svc-ic">${SVC_ICON[i] || '•'}</span><span class="svc-tx">${esc(s)}</span></div>`).join('')}</div>`;
+}
+
+/* ---------- হোম ---------- */
 function homeView(v) {
   if (sub === 'cmp') return cmpView(v);
+  if (!unsubA && vOK(user) && ACC === true) watchAnn();
   v.innerHTML = `<div style="display:flex;justify-content:flex-end;position:relative">
     <button class="s" id="dotbtn" style="font-size:22px;font-weight:900;padding:2px 14px">⋮</button>
     ${MENU_OPEN ? `<div class="menuBox"><button class="bk" id="mset" style="margin:0">সেটিং</button><button class="bk" id="mout" style="margin:6px 0 0;color:var(--bad)">লগআউট</button></div>` : ''}
   </div>
-  <div style="height:8px"></div>
+  ${annBar()}
   <button class="vb" id="cmpBtn">অভিযোগ</button>
-  <div class="c"><div class="mu" style="margin-bottom:6px">সেবা সমূহ</div><ol class="svc">${SERVICES.map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>`;
+  <div class="svc-title">সেবা সমূহ</div>
+  ${svcGrid()}`;
   $('#dotbtn').onclick = () => { MENU_OPEN = !MENU_OPEN; render(); };
   const ms = $('#mset'); if (ms) ms.onclick = () => go('settings');
   const mo = $('#mout'); if (mo) mo.onclick = () => { MENU_OPEN = false; signOut(auth); };
   $('#cmpBtn').onclick = () => go('home', 'cmp');
+  const ae = $('#annEd'); if (ae) ae.onclick = () => { ANN_EDIT = !ANN_EDIT; render(); };
+  const as = $('#annSave'); if (as) as.onclick = saveAnn;
+  const ac = $('#annCancel'); if (ac) ac.onclick = () => { ANN_EDIT = false; render(); };
 }
 
 /* ---------- অভিযোগ ---------- */
@@ -1150,10 +1190,11 @@ function stopData() {
   if (unsubM) { unsubM(); unsubM = null; }
   if (unsubL) { unsubL(); unsubL = null; }
   if (unsubO) { unsubO(); unsubO = null; }
+  if (unsubA) { unsubA(); unsubA = null; }
   PERIODS = []; LOGS = []; CNT = {}; S = EMPTY(); SEL = null; EDIT = null; REQS = []; ALLOWED_LIST = [];
   CMP = []; CMP_LOADED = false;
   PROFILES = []; PEMAIL = {}; PROF_LOADED = false;
-  PENDING_PROF = false; OWN = null;
+  PENDING_PROF = false; OWN = null; ANN = ''; ANN_EDIT = false;
 }
 
 onAuthStateChanged(auth, async u => {
