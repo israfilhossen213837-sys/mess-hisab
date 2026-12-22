@@ -69,10 +69,12 @@ body,html body,html body.dark,html body.auto{background:radial-gradient(circle a
 .svc-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .svc-card{position:relative;overflow:hidden;border:1px solid var(--ln);border-radius:14px;padding:12px;background:linear-gradient(160deg,#13241d,#0b1511);display:flex;flex-direction:column;gap:6px;min-height:112px}
 .svc-card:first-child{grid-column:1/-1;min-height:0}
-.svc-no{position:absolute;top:4px;right:10px;font-size:30px;font-weight:800;color:rgba(74,199,154,.13)}
 .svc-ic{font-size:22px;line-height:1}
 .svc-tx{font-size:13px;line-height:1.45;color:var(--tx)}
 @media(max-width:360px){.svc-grid{grid-template-columns:1fr}}
+.svc-wide{grid-column:1/-1;min-height:0}
+.svc-card .svc{margin:4px 0 0;padding-left:18px}
+.svc-card .svc li{font-size:13px;margin:4px 0}
 .ann-box{background:linear-gradient(90deg,#0f2a20,#0b1a14);border:1px solid #1f6b50;border-radius:14px;padding:10px 12px;margin:8px 0 10px}
 .ann-h{display:flex;justify-content:space-between;align-items:center;font-weight:700;color:var(--ac);margin-bottom:6px}
 .ann-ed{background:none;border:1px solid var(--ac);color:var(--ac);border-radius:14px;padding:3px 12px;font-size:12px}
@@ -197,7 +199,6 @@ const SERVICES = [
   'ম্যানেজার ও অনুমোদিত সদস্য ব্যবস্থাপনা',
   'ডার্ক বা লাইট মোড'
 ];
-const SVC_ICON = ['🍽️','⏱️','🛒','💰','🥚','🔎','👤','📝','🧾','🛡️','🌙'];
 
 /* ---------- অবস্থা ও নেভিগেশন ---------- */
 let page = 'home', sub = null, PROF_VIEW = null, CMP_VIEW = null, BZ_SUB = 'main';
@@ -398,8 +399,31 @@ async function saveAnn() {
   render();
 }
 function svcGrid() {
-  return `<div class="svc-grid">${SERVICES.map((s, i) =>
-    `<div class="svc-card"><span class="svc-no">${String(i + 1).padStart(2, '0')}</span><span class="svc-ic">${SVC_ICON[i] || '•'}</span><span class="svc-tx">${esc(s)}</span></div>`).join('')}</div>`;
+  const member = [
+    'মেসের মিল (সকাল, দুপুর, রাত) ও সর্বমোট হিসাব দেখা',
+    'সদস্যের জমা ও নিজের দেনা-পাওনার বিস্তারিত দেখা',
+    'খাবারের তালিকা ও ডিমের হিসাব দেখা',
+    'সারাংশে নাম খুঁজে নেওয়া',
+    'অভিযোগ লেখা ও সবার অভিযোগ দেখা',
+    'প্রোফাইল তৈরি, এডিট ও নাম দিয়ে সার্চ',
+    'ডার্ক বা লাইট মোড'
+  ];
+  const manager = [
+    'চলমান মিল থেকে এক ক্লিকে মিলের হিসাবে যোগ',
+    'মিল, বাজার, জমা ও সদস্য তালিকা যোগ ও সম্পাদনা',
+    'বাজার খরচ, অতিরিক্ত বাজার ও JPG ডাউনলোড',
+    'খাবারের তালিকা লেখা ও ডিমের হিসাব লেখা',
+    'ঘোষণা লেখা ও সম্পাদনা',
+    'সদস্যের প্রোফাইল দেখা ও অভিযোগ দেখা'
+  ];
+  const card = (title, items, cls) => `<div class="svc-card ${cls}">
+    <span class="svc-tx"><b>${title}</b></span>
+    <ol class="svc">${items.map(s => `<li>${esc(s)}</li>`).join('')}</ol>
+  </div>`;
+  return `<div class="svc-grid">
+    ${card('আমাদের সেবা সমূহ', [...member], 'svc-wide')}
+    ${card('ম্যানেজারের সুবিধা', manager, 'svc-wide')}
+  </div>`;
 }
 
 /* ---------- হোম ---------- */
@@ -412,7 +436,6 @@ function homeView(v) {
   </div>
   ${annBar()}
   <button class="vb" id="cmpBtn">অভিযোগ</button>
-  <div class="svc-title">সেবা সমূহ</div>
   ${svcGrid()}`;
   $('#dotbtn').onclick = () => { MENU_OPEN = !MENU_OPEN; render(); };
   const ms = $('#mset'); if (ms) ms.onclick = () => go('settings');
