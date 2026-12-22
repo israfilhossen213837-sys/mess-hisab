@@ -18,7 +18,6 @@ input,select,textarea{font:inherit;padding:8px;border:1px solid var(--ln);border
 button{font:inherit}
 button.p{background:var(--ac);color:#fff;border:0;border-radius:8px;padding:9px 14px}
 button.s{background:var(--card);border:1px solid var(--ln);color:var(--tx);border-radius:8px;padding:8px 12px}
-button.g{background:#2e7d32;color:#fff;border:0;border-radius:8px;padding:8px 14px}
 button.lb{background:#fff;color:#1d2420;border:1px solid var(--ln);border-radius:8px;padding:8px;font-size:16px;flex:1 1 130px}
 button.lb.on{background:var(--sel);color:#fff;border-color:var(--sel)}
 button.x{background:none;border:0;color:var(--bad);padding:0 2px}
@@ -161,19 +160,19 @@ const SERVICES = [
   'ডার্ক বা লাইট মোড'
 ];
 
-/* ---------- অবস্থা ---------- */
-let page = 'home';      // home | hisab | prof | ctrl | settings
-let sub = null;         // হিসাব/কন্ট্রোল/হোমের ভেতরের পাতা; null মানে তালিকা
-let PROF_VIEW = null;   // null | id | 'me'
+/* ---------- অবস্থা ও নেভিগেশন ---------- */
+// page: home | hisab | prof | ctrl | settings
+// sub: হোম/হিসাব/কন্ট্রোলের ভেতরের পাতা (null মানে তালিকা)
+let page = 'home', sub = null, PROF_VIEW = null, CMP_VIEW = null, BZ_SUB = 'main';
 let MENU_OPEN = false;
 let THEME = store.get('theme') || 'auto';
 let S = EMPTY(), ref = null, unsubM = null, unsubG = null, unsubL = null, unsubO = null, loaded = false, started = false;
 let day = '', START = '', pid = '', PERIODS = [], CNT = {}, MDATE = '', SEL = null, EDIT = null, QS = '';
-let BZ_SUB = 'main', EX_EDIT = null;
+let EX_EDIT = null;
 let user = null, mgrs = [], canWrite = false, isOwner = false, LOGS = [], authReady = false;
 let ACC = null;
 let REQS = [], ALLOWED_LIST = [];
-let CMP = [], CMP_LOADED = false, CMP_BUSY = false, CMP_VIEW = null;
+let CMP = [], CMP_LOADED = false, CMP_BUSY = false;
 let PROFILES = [], PEMAIL = {}, PROF_LOADED = false, PROF_BUSY = false, PSQ = '', PHOTO_NEW = null;
 const dflt = () => { const t = today(); return (t >= START && t <= S.end) ? t : START; };
 
@@ -184,50 +183,35 @@ function applyTheme() {
 }
 applyTheme();
 
-/* ---------- নেভিগেশন ও ব্যাক বাটন ---------- */
-// প্রতিটি পাতা বদলালে history-তে একটি এন্ট্রি যোগ হয়, ফোনের ব্যাক বাটনে আগের পাতায় ফেরে
-function snap() { return {page, sub, PROF_VIEW, CMP_VIEW, BZ_SUB}; }
-function pushNav() {
-  const cur = snap();
-  history.pushState(cur, '', location.href);
+const getSt = () => ({page, sub, pv: PROF_VIEW, cv: CMP_VIEW, bz: BZ_SUB});
+function setSt(s) {
+  s = s || {};
+  page = s.page || 'home'; sub = s.sub ?? null; PROF_VIEW = s.pv ?? null; CMP_VIEW = s.cv ?? null; BZ_SUB = s.bz || 'main';
 }
-function applySnap(s) {
-  if (!s) return;
-  page = s.page || 'home'; sub = s.sub ?? null; PROF_VIEW = s.PROF_VIEW ?? null;
-  CMP_VIEW = s.CMP_VIEW ?? null; BZ_SUB = s.BZ_SUB || 'main';
-  MENU_OPEN = false; EDIT = null; EX_EDIT = null;
+// নতুন অবস্থা history-তে যোগ হয়; ফোনের ব্যাক বাটনে ঠিক আগের অবস্থাটি ফিরে আসে
+function nav(patch, after) {
+  const next = {...getSt(), ...patch};
+  const cur = getSt();
+  if (JSON.stringify(next) !== JSON.stringify(cur)) history.pushState(next, '');
+  setSt(next);
+  MENU_OPEN = false; EDIT = null; EX_EDIT = null; PHOTO_NEW = null;
+  render();
+  if (after) after();
+}
+function go(p, sb = null, extra = {}) {
+  return nav({page: p, sub: sb, pv: null, cv: null, bz: 'main', ...extra});
 }
 window.addEventListener('popstate', e => {
-  if (e.state) applySnap(e.state);
-  else { page = 'home'; sub = null; PROF_VIEW = null; }
+  setSt(e.state);
+  MENU_OPEN = false; EDIT = null; EX_EDIT = null; PHOTO_NEW = null;
   render();
 });
-history.replaceState(snap(), '', location.href);
+history.replaceState(getSt(), '');
 
-function goPage(p) {
-  pushNav();
-  page = p; sub = null; PROF_VIEW = null; PHOTO_NEW = null; MENU_OPEN = false;
-  EDIT = null; EX_EDIT = null; BZ_SUB = 'main';
-  if (p === 'prof') PROF_LOADED = false;
-  render();
-}
-function openSub(s) {
-  pushNav();
-  sub = s; EDIT = null; EX_EDIT = null; BZ_SUB = 'main'; MENU_OPEN = false;
-  if (s === 'cmp') CMP_VIEW = null;
-  if (s === 'log') watchLogs();
-  if (s === 'req') { render(); loadReqs(); return; }
-  render();
-}
-function goProfile(id) {
-  pushNav();
-  PROF_VIEW = id; PHOTO_NEW = null;
-  render();
-}
-function goSettings() {
-  pushNav();
-  page = 'settings'; sub = null; MENU_OPEN = false;
-  render();
+function inDetail() {
+  if (page === 'settings') return true;
+  if (page === 'prof') return PROF_VIEW !== null;
+  return sub !== null;
 }
 function paintNav() {
   const nav = $('#nav');
@@ -237,17 +221,14 @@ function paintNav() {
   if (isOwner) items.push(['ctrl','ctrl']);
   nav.innerHTML = `<div class="nav"><div class="navin">${items.map(([k, ic]) =>
     `<button class="nb${page === k ? ' on' : ''}" data-nav="${k}" aria-label="${k}">${ICON[ic]}</button>`).join('')}</div></div>`;
-  nav.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => goPage(b.dataset.nav));
-}
-function inDetail() {
-  return page === 'settings' || (page === 'prof' && PROF_VIEW !== null) || ((page === 'hisab' || page === 'ctrl' || page === 'home') && sub !== null);
+  nav.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => go(b.dataset.nav));
 }
 let lastY = 0;
 window.addEventListener('scroll', () => {
-  const y = window.scrollY, nav = document.querySelector('#nav .nav');
-  if (!nav) return;
-  if (y > lastY + 8 && y > 60) nav.classList.add('hide');
-  else if (y < lastY - 8) nav.classList.remove('hide');
+  const y = window.scrollY, n = document.querySelector('#nav .nav');
+  if (!n) return;
+  if (y > lastY + 8 && y > 60) n.classList.add('hide');
+  else if (y < lastY - 8) n.classList.remove('hide');
   lastY = y;
 }, {passive: true});
 
@@ -259,7 +240,7 @@ async function probeAccess() {
 async function refreshAcc() {
   ACC = null; render();
   ACC = await probeAccess();
-  page = 'home'; sub = null;
+  setSt({page: 'home'});
   if (ACC === true) startData();
   updRole(); render();
 }
@@ -336,9 +317,9 @@ function homeView(v) {
   <button class="vb" id="cmpBtn">অভিযোগ</button>
   <div class="c"><div class="mu" style="margin-bottom:6px">সেবা সমূহ</div><ol class="svc">${SERVICES.map(s => `<li>${esc(s)}</li>`).join('')}</ol></div>`;
   $('#dotbtn').onclick = () => { MENU_OPEN = !MENU_OPEN; render(); };
-  const ms = $('#mset'); if (ms) ms.onclick = goSettings;
+  const ms = $('#mset'); if (ms) ms.onclick = () => go('settings');
   const mo = $('#mout'); if (mo) mo.onclick = () => { MENU_OPEN = false; signOut(auth); };
-  $('#cmpBtn').onclick = () => openSub('cmp');
+  $('#cmpBtn').onclick = () => go('home', 'cmp');
 }
 
 /* ---------- অভিযোগ ---------- */
@@ -358,7 +339,8 @@ async function sendCmp() {
   try {
     await setDoc(doc(collection(fs, 'complaints')), {t: serverTimestamp(), by: email.split('@')[0], email, text: t});
   } catch (e) { alert('পাঠানো যায়নি: ' + (e.code || '')); return; }
-  CMP_VIEW = 'view'; CMP_LOADED = false; loadCmp();
+  CMP_LOADED = false;
+  nav({cv: 'view'}, loadCmp);
 }
 async function delCmp(id) {
   if (!isOwner) return;
@@ -370,26 +352,29 @@ async function delCmp(id) {
 }
 function cmpView(v) {
   const c = frame(v);
+  const mode = CMP_VIEW || 'view';
   c.innerHTML = `<div class="c"><div class="f" style="margin-bottom:0">
-    <button class="${CMP_VIEW === 'view' ? 'p' : 's'}" id="cv1" style="flex:1">আগের অভিযোগ দেখুন</button>
-    <button class="${CMP_VIEW === 'new' ? 'p' : 's'}" id="cv2" style="flex:1">অভিযোগ করতে জমা দিন</button>
+    <button class="${mode === 'view' ? 'p' : 's'}" id="cv1" style="flex:1">আগের অভিযোগ দেখুন</button>
+    <button class="${mode === 'new' ? 'p' : 's'}" id="cv2" style="flex:1">অভিযোগ করতে জমা দিন</button>
   </div></div><div id="cvb"></div>`;
-  $('#cv1').onclick = () => { CMP_VIEW = 'view'; if (!CMP_LOADED && !CMP_BUSY) loadCmp(); render(); };
-  $('#cv2').onclick = () => { CMP_VIEW = 'new'; render(); };
+  $('#cv1').onclick = () => nav({cv: 'view'});
+  $('#cv2').onclick = () => nav({cv: 'new'});
   const b = $('#cvb');
-  if (CMP_VIEW === 'new') {
+  if (mode === 'new') {
     b.innerHTML = `<div class="c"><div class="mu" style="margin-bottom:8px">আপনার সমস্যা বা অভিযোগ লিখুন। সব সদস্য এটি দেখতে পারবেন।</div>
     <textarea id="cmpTxt" rows="3" style="width:100%" placeholder="অভিযোগ লিখুন…"></textarea>
     <div style="margin-top:8px"><button class="p" id="cmpSend">জমা দিন</button></div></div>`;
     $('#cmpSend').onclick = sendCmp;
     return;
   }
-  if (CMP_VIEW === 'view') {
-    if (!CMP_LOADED) { b.innerHTML = '<div class="c mu">অভিযোগ লোড হচ্ছে…</div>'; return; }
-    const rows = CMP.map(x => `<div class="lg"><b>${esc(x.by || '?')}</b> <span class="mu">${esc(fmtT(x.t))}</span>${isOwner ? ` <button class="x" data-cdel="${esc(x.id)}">✕</button>` : ''}<br>${esc(x.text || '')}</div>`).join('');
-    b.innerHTML = `<div class="c">${rows || '<div class="mu">এখনো কোনো অভিযোগ নেই</div>'}</div>`;
-    b.querySelectorAll('[data-cdel]').forEach(x => x.onclick = () => delCmp(x.dataset.cdel));
+  if (!CMP_LOADED) {
+    b.innerHTML = '<div class="c mu">অভিযোগ লোড হচ্ছে…</div>';
+    if (!CMP_BUSY) loadCmp();
+    return;
   }
+  const rows = CMP.map(x => `<div class="lg"><b>${esc(x.by || '?')}</b> <span class="mu">${esc(fmtT(x.t))}</span>${isOwner ? ` <button class="x" data-cdel="${esc(x.id)}">✕</button>` : ''}<br>${esc(x.text || '')}</div>`).join('');
+  b.innerHTML = `<div class="c">${rows || '<div class="mu">এখনো কোনো অভিযোগ নেই</div>'}</div>`;
+  b.querySelectorAll('[data-cdel]').forEach(x => x.onclick = () => delCmp(x.dataset.cdel));
 }
 
 /* ---------- প্রোফাইল ---------- */
@@ -418,7 +403,7 @@ function renderProf(v) {
   v.innerHTML = `<div class="c"><div class="f"><input id="psq" placeholder="নাম দিয়ে সার্চ করুন…" style="width:100%"></div>
   <button class="p" id="pme">আমার প্রোফাইল</button></div>
   <div class="c" id="plist"></div>`;
-  $('#pme').onclick = () => goProfile('me');
+  $('#pme').onclick = () => go('prof', null, {pv: 'me'});
   const q = $('#psq');
   q.value = PSQ;
   q.oninput = () => { PSQ = q.value; paintPList(); };
@@ -431,10 +416,10 @@ function paintPList() {
   const list = PROFILES.filter(p => !t || (p.name || '').toLowerCase().includes(t));
   box.innerHTML = list.map(p => {
     const pic = p.photo ? `<img src="${p.photo}" style="width:42px;height:42px;border-radius:50%;object-fit:cover">` : `<div style="width:42px;height:42px;border-radius:50%;background:var(--ln)"></div>`;
-    const sub2 = [p.dept, semLabel(p.sem)].filter(Boolean).join(' · ');
-    return `<div class="r" style="cursor:pointer" data-pv="${esc(p.id)}">${pic}<div style="flex:1;min-width:0"><b>${esc(p.name || '-')}</b>${p.id === user.uid ? ' <span class="mu">(আপনি)</span>' : ''}<div class="mu">${esc(sub2)}</div></div></div>`;
+    const s2 = [p.dept, semLabel(p.sem)].filter(Boolean).join(' · ');
+    return `<div class="r" style="cursor:pointer" data-pv="${esc(p.id)}">${pic}<div style="flex:1;min-width:0"><b>${esc(p.name || '-')}</b>${p.id === user.uid ? ' <span class="mu">(আপনি)</span>' : ''}<div class="mu">${esc(s2)}</div></div></div>`;
   }).join('') || '<div class="mu">কোনো প্রোফাইল পাওয়া যায়নি</div>';
-  box.querySelectorAll('[data-pv]').forEach(d => d.onclick = () => goProfile(d.dataset.pv));
+  box.querySelectorAll('[data-pv]').forEach(d => d.onclick = () => go('prof', null, {pv: d.dataset.pv}));
 }
 function profDetailView(v, id) {
   const c = frame(v);
@@ -453,7 +438,7 @@ function profDetailView(v, id) {
     </div>${editBtn}
   </div>`;
   const eb = $('#pedit');
-  if (eb) eb.onclick = () => goProfile('me');
+  if (eb) eb.onclick = () => go('prof', null, {pv: 'me'});
 }
 function shrinkImg(file) {
   return new Promise((res, rej) => {
@@ -518,9 +503,9 @@ async function saveProfile() {
     await setDoc(doc(fs, 'profiles', uid), data);
     await setDoc(doc(fs, 'pemail', uid), {email: (user.email || '').toLowerCase()});
   } catch (e) { alert('সেভ হয়নি: ' + (e.code || '')); return; }
-  PHOTO_NEW = null; PROF_VIEW = uid; PROF_LOADED = false;
+  PHOTO_NEW = null; PROF_LOADED = false;
   alert('প্রোফাইল সেভ হয়েছে');
-  render();
+  nav({pv: uid});
 }
 
 /* ---------- নাম খোঁজা ---------- */
@@ -571,7 +556,7 @@ function hisabView(v) {
     const items = [['sum','সারাংশ'],['meal','মিল'],['today','চলমান মিল'],['food','খাবার'],['bazar','বাজার'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য']];
     if (canWrite) items.push(['log','লগ']);
     v.innerHTML = `<div class="c">${items.map(([k, t]) => `<button class="bk" data-k="${k}">${t}</button>`).join('')}</div>`;
-    v.querySelectorAll('[data-k]').forEach(b => b.onclick = () => openSub(b.dataset.k));
+    v.querySelectorAll('[data-k]').forEach(b => b.onclick = () => go('hisab', b.dataset.k));
     return;
   }
   const c = frame(v);
@@ -672,7 +657,7 @@ function foodSub(c) {
 
 function bazarSub(c, rngA) {
   c.innerHTML = `<div class="subtab"><button class="tb${BZ_SUB === 'main' ? ' on' : ''}" data-bz="main">বাজার</button><button class="tb${BZ_SUB === 'extra' ? ' on' : ''}" data-bz="extra">অতিরিক্ত বাজার</button></div><div id="bzbody"></div>`;
-  c.querySelectorAll('[data-bz]').forEach(b => b.onclick = () => { BZ_SUB = b.dataset.bz; EX_EDIT = null; render(); });
+  c.querySelectorAll('[data-bz]').forEach(b => b.onclick = () => { EX_EDIT = null; nav({bz: b.dataset.bz}); });
   const body = $('#bzbody');
   if (BZ_SUB === 'extra') { exPaint(body); return; }
   const form = `<div class="c">${canWrite ? `<div class="f"><input type="date" id="ad" value="${dflt()}" ${rngA}><select id="aw">${opts()}</select><input type="number" id="aa" placeholder="টাকা" inputmode="decimal"><input id="an" placeholder="কী কিনলেন"></div><button class="p" id="ab">যোগ করুন</button>` : `<span class="mu">যোগ করতে ম্যানেজার হিসেবে লগইন করুন</span>`}</div>`;
@@ -812,14 +797,14 @@ function logSub(c) {
 
 /* ---------- কন্ট্রোল (শুধু ওনার) ---------- */
 function ctrlView(v) {
-  if (!isOwner) { page = 'home'; sub = null; return homeView(v); }
+  if (!isOwner) { setSt({page: 'home'}); return homeView(v); }
   if (!sub) {
     v.innerHTML = `<div class="c">${[['req','অনুরোধ'],['rcpt','রিসিট'],['mgr','ম্যানেজার']].map(([k, t]) => `<button class="bk" data-k="${k}">${t}</button>`).join('')}</div>`;
-    v.querySelectorAll('[data-k]').forEach(b => b.onclick = () => openSub(b.dataset.k));
+    v.querySelectorAll('[data-k]').forEach(b => b.onclick = () => go('ctrl', b.dataset.k, {}));
     return;
   }
   const c = frame(v);
-  if (sub === 'req') return reqSub(c);
+  if (sub === 'req') { if (!c.dataset.ld) { c.dataset.ld = '1'; loadReqs(); } return reqSub(c); }
   if (sub === 'rcpt') return rcptSub(c);
   if (sub === 'mgr') return mgrSub(c);
 }
@@ -882,7 +867,7 @@ function settingsView(v) {
     <div class="f" style="margin-top:8px"><select id="per2" style="width:100%"></select></div></div>`;
   const per2 = $('#per2');
   if (per2) per2.innerHTML = '<option value="">আগের হিসাব দেখুন…</option>' + PERIODS.map(p => `<option value="${p.st}">${fmtD(p.st)} – ${fmtD(p.en)}</option>`).join('');
-  if (per2) per2.onchange = () => { const s = per2.value; if (!s) return; subPeriod(s); page = 'home'; sub = null; render(); };
+  if (per2) per2.onchange = () => { const s = per2.value; if (!s) return; subPeriod(s); go('home'); };
   c.querySelectorAll('[data-th]').forEach(b => b.onclick = () => {
     THEME = b.dataset.th; store.set('theme', THEME); applyTheme(); render();
   });
@@ -1037,8 +1022,8 @@ function stopData() {
   if (unsubL) { unsubL(); unsubL = null; }
   if (unsubO) { unsubO(); unsubO = null; }
   PERIODS = []; LOGS = []; CNT = {}; S = EMPTY(); SEL = null; EDIT = null; REQS = []; ALLOWED_LIST = [];
-  CMP = []; CMP_LOADED = false; CMP_VIEW = null;
-  PROFILES = []; PEMAIL = {}; PROF_LOADED = false; PROF_VIEW = null;
+  CMP = []; CMP_LOADED = false;
+  PROFILES = []; PEMAIL = {}; PROF_LOADED = false;
 }
 
 onAuthStateChanged(auth, async u => {
@@ -1052,7 +1037,7 @@ onAuthStateChanged(auth, async u => {
     if (user && user.emailVerified) {
       ACC = null; render();
       ACC = await probeAccess();
-      page = 'home'; sub = null;
+      setSt({page: 'home'});
       updRole();
       if (ACC === true) startData();
     } else {
@@ -1408,8 +1393,9 @@ function render() {
   if (ACC === null) { v.innerHTML = '<div class="c mu">অনুমতি যাচাই হচ্ছে…</div>'; return; }
   if (ACC === 'err') return errView(v);
   if (ACC === false) return pendingView(v);
-  if (page === 'ctrl' && !isOwner) page = 'home';
+  if (page === 'ctrl' && !isOwner) setSt({page: 'home'});
   if (sub === 'log' && !canWrite) sub = null;
+  if (sub === 'log' && page === 'hisab') watchLogs();
   if (page === 'home') return homeView(v);
   if (page === 'hisab') return hisabView(v);
   if (page === 'prof') return renderProf(v);
