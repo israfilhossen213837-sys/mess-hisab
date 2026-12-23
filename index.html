@@ -68,13 +68,17 @@ body,html body,html body.dark,html body.auto{background:radial-gradient(circle a
 .svc-title{margin:14px 2px 8px;font-weight:700;color:var(--ac);letter-spacing:.3px}
 .svc-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .svc-card{position:relative;overflow:hidden;border:1px solid var(--ln);border-radius:14px;padding:12px;background:linear-gradient(160deg,#13241d,#0b1511);display:flex;flex-direction:column;gap:6px;min-height:112px}
-.svc-card:first-child{grid-column:1/-1;min-height:0}
 .svc-ic{font-size:22px;line-height:1}
 .svc-tx{font-size:13px;line-height:1.45;color:var(--tx)}
 @media(max-width:360px){.svc-grid{grid-template-columns:1fr}}
 .svc-wide{grid-column:1/-1;min-height:0}
 .svc-card .svc{margin:4px 0 0;padding-left:18px}
 .svc-card .svc li{font-size:13px;margin:4px 0}
+.hs-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.hs-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:78px;border:1px solid var(--ln);border-radius:14px;padding:12px 8px;background:linear-gradient(160deg,#13241d,#0b1511);color:var(--tx);font:inherit;font-size:15px;font-weight:600;text-align:center}
+.hs-card .hs-ic{font-size:22px;line-height:1}
+.hs-card:active{background:#1f7a5a !important;color:#fff !important;border-color:#1f7a5a !important}
+@media(max-width:360px){.hs-grid{grid-template-columns:1fr}}
 .ann-box{background:linear-gradient(90deg,#0f2a20,#0b1a14);border:1px solid #1f6b50;border-radius:14px;padding:10px 12px;margin:8px 0 10px}
 .ann-h{display:flex;justify-content:space-between;align-items:center;font-weight:700;color:var(--ac);margin-bottom:6px}
 .ann-ed{background:none;border:1px solid var(--ac);color:var(--ac);border-radius:14px;padding:3px 12px;font-size:12px}
@@ -186,19 +190,6 @@ const ICON = {
   prof: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>',
   ctrl: '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg>'
 };
-const SERVICES = [
-  'মেসের মিল (সকাল, দুপুর, রাত) ও সর্বমোট হিসাব',
-  'চলমান মিল থেকে এক ক্লিকে মিলের হিসাবে যোগ',
-  'বাজার খরচ, অতিরিক্ত বাজার ও JPG ডাউনলোড',
-  'সদস্যের জমা ও নিজের দেনা-পাওনার বিস্তারিত',
-  'খাবারের তালিকা ও ডিমের হিসাব',
-  'সারাংশে নাম খুঁজে নেওয়া',
-  'প্রোফাইল তৈরি, এডিট ও নাম দিয়ে সার্চ',
-  'অভিযোগ লেখা ও সবার অভিযোগ দেখা',
-  'ওনারের জন্য PDF রিসিট ও JSON ব্যাকআপ',
-  'ম্যানেজার ও অনুমোদিত সদস্য ব্যবস্থাপনা',
-  'ডার্ক বা লাইট মোড'
-];
 
 /* ---------- অবস্থা ও নেভিগেশন ---------- */
 let page = 'home', sub = null, PROF_VIEW = null, CMP_VIEW = null, BZ_SUB = 'main';
@@ -421,7 +412,7 @@ function svcGrid() {
     <ol class="svc">${items.map(s => `<li>${esc(s)}</li>`).join('')}</ol>
   </div>`;
   return `<div class="svc-grid">
-    ${card('আমাদের সেবা সমূহ', [...member], 'svc-wide')}
+    ${card('আমাদের সেবা সমূহ', member, 'svc-wide')}
     ${card('ম্যানেজারের সুবিধা', manager, 'svc-wide')}
   </div>`;
 }
@@ -720,9 +711,14 @@ function attachQ() {
 /* ---------- হিসাব ---------- */
 function hisabView(v) {
   if (!sub) {
-    const items = [['sum','সারাংশ'],['meal','মিল'],['today','চলমান মিল'],['food','খাবার'],['bazar','বাজার'],['dep','জমা'],['egg','ডিম'],['mem','সদস্য']];
-    if (canWrite) items.push(['log','লগ']);
-    v.innerHTML = `<div class="c">${items.map(([k, t]) => `<button class="bk" data-k="${k}">${t}</button>`).join('')}</div>`;
+    const items = [
+      ['sum','সারাংশ','📊'],['meal','মিল','🍽️'],['today','চলমান মিল','⏱️'],
+      ['food','খাবার','🥘'],['bazar','বাজার','🛒'],['dep','জমা','💰'],
+      ['egg','ডিম','🥚'],['mem','সদস্য','👥']
+    ];
+    if (canWrite) items.push(['log','লগ','📜']);
+    v.innerHTML = `<div class="hs-grid">${items.map(([k, t, ic]) =>
+      `<button class="hs-card" data-k="${k}"><span class="hs-ic">${ic}</span><span>${t}</span></button>`).join('')}</div>`;
     v.querySelectorAll('[data-k]').forEach(b => b.onclick = () => go('hisab', b.dataset.k));
     return;
   }
