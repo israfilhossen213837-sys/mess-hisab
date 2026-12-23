@@ -94,6 +94,33 @@ button.p:active,button.g:active,button.tb.on:active,button.lb.on:active,button.d
 #li:active{background:#1f7a5a !important;color:#fff !important;border-color:#1f7a5a !important}
 #li,#su{border:1px solid #1f7a5a !important}
 .et td:first-child{text-align:left}
+  @media(min-width:768px){
+  html{font-size:17px}
+  .w{max-width:1100px;padding:0 24px 110px}
+  .c{padding:16px;margin-bottom:16px}
+  .hs-grid{grid-template-columns:repeat(4,1fr);gap:14px}
+  .hs-card{min-height:96px;font-size:17px}
+  .hs-card .hs-ic{font-size:30px}
+  .hs-card.hs-mid{width:calc(25% - 11px)}
+  .svc-grid{grid-template-columns:1fr 1fr;gap:14px}
+  .svc-card{min-height:0;padding:16px}
+  .svc-tx{font-size:15px}
+  .svc-card .svc li{font-size:15px}
+  .big{grid-template-columns:repeat(3,1fr)}
+  table{font-size:16px}
+  th,td{padding:10px 8px}
+  .bk{font-size:18px;padding:16px}
+  button.p,button.s{padding:11px 18px;font-size:16px}
+  input,select,textarea{font-size:16px;padding:10px}
+  .nav{max-width:1100px;margin:0 auto;left:0;right:0}
+  .navin{max-width:1100px}
+  .mbi{font-size:28px}
+}
+@media(min-width:1200px){
+  .w{max-width:1280px}
+  .hs-grid{grid-template-columns:repeat(4,1fr)}
+  .svc-grid{grid-template-columns:repeat(3,1fr)}
+}
 
 </style>
 </head>
