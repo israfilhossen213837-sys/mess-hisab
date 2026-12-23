@@ -78,6 +78,7 @@ body,html body,html body.dark,html body.auto{background:radial-gradient(circle a
 .hs-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:78px;border:1px solid var(--ln);border-radius:14px;padding:12px 8px;background:linear-gradient(160deg,#13241d,#0b1511);color:var(--tx);font:inherit;font-size:15px;font-weight:600;text-align:center}
 .hs-card .hs-ic{font-size:22px;line-height:1}
 .hs-card:active{background:#1f7a5a !important;color:#fff !important;border-color:#1f7a5a !important}
+.hs-card.hs-mid{grid-column:1/-1;justify-self:center;width:calc(50% - 5px)}
 @media(max-width:360px){.hs-grid{grid-template-columns:1fr}}
 .ann-box{background:linear-gradient(90deg,#0f2a20,#0b1a14);border:1px solid #1f6b50;border-radius:14px;padding:10px 12px;margin:8px 0 10px}
 .ann-h{display:flex;justify-content:space-between;align-items:center;font-weight:700;color:var(--ac);margin-bottom:6px}
@@ -716,9 +717,9 @@ function hisabView(v) {
       ['food','খাবার','🥘'],['bazar','বাজার','🛒'],['dep','জমা','💰'],
       ['egg','ডিম','🥚'],['mem','সদস্য','👥']
     ];
-    if (canWrite) items.push(['log','লগ','📜']);
-    v.innerHTML = `<div class="hs-grid">${items.map(([k, t, ic]) =>
-      `<button class="hs-card" data-k="${k}"><span class="hs-ic">${ic}</span><span>${t}</span></button>`).join('')}</div>`;
+    if (canWrite) items.push(['log','লগ','📜','hs-mid']);
+    v.innerHTML = `<div class="hs-grid">${items.map(([k, t, ic, cls]) =>
+      `<button class="hs-card${cls ? ' ' + cls : ''}" data-k="${k}"><span class="hs-ic">${ic}</span><span>${t}</span></button>`).join('')}</div>`;
     v.querySelectorAll('[data-k]').forEach(b => b.onclick = () => go('hisab', b.dataset.k));
     return;
   }
