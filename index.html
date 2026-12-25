@@ -121,10 +121,21 @@ button.p:active,button.g:active,button.tb.on:active,button.lb.on:active,button.d
   .hs-grid{grid-template-columns:repeat(4,1fr)}
   .svc-grid{grid-template-columns:repeat(3,1fr)}
 }
+#ny{position:fixed;inset:0;z-index:999;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.55);overflow:hidden}
+#ny.show{display:flex}
+#ny .box{position:relative;text-align:center;background:linear-gradient(160deg,#0f2a20,#0b1a14);border:1px solid #1f6b50;border-radius:18px;padding:24px 22px;max-width:86%;color:#e8f3ee;box-shadow:0 0 30px rgba(74,199,154,.35);animation:nypop .5s ease-out}
+#ny h2{margin:0 0 8px;color:#4cc79a;font-size:22px}
+#ny p{margin:0 0 14px;font-size:15px;line-height:1.5}
+#ny button{background:#1f7a5a;color:#fff;border:0;border-radius:10px;padding:9px 18px;font-size:15px}
+@keyframes nypop{from{transform:scale(.7);opacity:0}to{transform:scale(1);opacity:1}}
+.spark{position:absolute;width:6px;height:6px;border-radius:50%;animation:burst 1.2s ease-out forwards}
+@keyframes burst{0%{transform:translate(0,0) scale(1);opacity:1}100%{transform:translate(var(--dx),var(--dy)) scale(.2);opacity:0}}
+
 
 </style>
 </head>
 <body class="auto">
+  <div id="ny"><div class="box"><h2>🎆 শুভ নববর্ষ ২০২৭!</h2><p>মেস পরিবারের সবাইকে নতুন বছরের শুভেচ্ছা। নতুন বছর সুখ, স্বাস্থ্য ও সাফল্য বয়ে আনুক।</p><button id="nyBtn">বন্ধ করুন</button></div></div>
 <div class="w">
   <div class="hdr"><span class="mu" id="role"></span></div>
   <div id="view"><div class="c mu">লোড হচ্ছে…</div></div>
@@ -1645,6 +1656,32 @@ function render() {
 }
 
 updRole(); render();
+(function(){
+  const KEY = 'ny_shown_' + new Date().toISOString().slice(0, 10);
+  let shown = false;
+  try { shown = localStorage.getItem(KEY) === '1'; } catch (e) {}
+  if (shown) return;
+  const ov = document.getElementById('ny');
+  if (!ov) return;
+  ov.classList.add('show');
+  const box = ov.querySelector('.box');
+  const cols = ['#4cc79a','#ffd166','#ef476f','#06d6a0','#118ab2','#ffffff'];
+  for (let i = 0; i < 26; i++) {
+    const s = document.createElement('span');
+    s.className = 'spark';
+    const a = Math.random() * Math.PI * 2, d = 80 + Math.random() * 160;
+    s.style.background = cols[i % cols.length];
+    s.style.left = '50%'; s.style.top = '45%';
+    s.style.setProperty('--dx', Math.cos(a) * d + 'px');
+    s.style.setProperty('--dy', Math.sin(a) * d + 'px');
+    s.style.animationDelay = (Math.random() * 0.4) + 's';
+    box.appendChild(s);
+  }
+  const close = () => { ov.classList.remove('show'); try { localStorage.setItem(KEY, '1'); } catch (e) {} };
+  document.getElementById('nyBtn').onclick = close;
+  setTimeout(close, 7000);
+})();
+
 </script>
 </body>
 </html>
